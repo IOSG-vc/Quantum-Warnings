@@ -159,3 +159,20 @@ def test_esplora_raises_real_4xx_without_failover():
 
     with pytest.raises(httpx.HTTPStatusError):
         Esplora(FakeHttp(), ["https://a/api", "https://b/api"]).address("not-an-address")
+
+
+def test_dust_receipts_do_not_count_as_reuse():
+    from qwatch.btc import classify_dests
+
+    script = bytes([0x00, 0x20]) + b"\x07" * 32
+
+    class FakeEsplora:
+        def script_stats(self, s):
+            return {"chain_stats": {"tx_count": 3, "spent_txo_count": 0}, "mempool_stats": {}}
+
+        def script_txs(self, s):
+            out = lambda v: {"vout": [{"scriptpubkey": s.hex(), "value": v}]}
+            return [out(333), out(333), out(5_000_000_000)]
+
+    [d] = classify_dests(FakeEsplora(), [("p2wsh", 5_000_000_000, script, None)])
+    assert d.exposure == "hidden-fresh"

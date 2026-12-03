@@ -92,6 +92,9 @@ class Esplora:
     def script_stats(self, script: bytes) -> dict:
         return self._get(f"/scripthash/{hashlib.sha256(script).hexdigest()}").json()
 
+    def script_txs(self, script: bytes) -> list[dict]:
+        return self._get(f"/scripthash/{hashlib.sha256(script).hexdigest()}/txs").json()
+
 
 def esplora_bases(cfg: dict) -> list[str]:
     b = cfg.get("btc", {})
@@ -110,6 +113,9 @@ EXPOSURE_LABEL = {
 }
 
 
+DUST_SATS = 10_000  # receipts below this (tracking/poisoning dust) don't count as address reuse
+
+
 @dataclass
 class Dest:
     type: str
@@ -126,6 +132,17 @@ def _exposure_from_stats(stats: dict) -> str:
     return "hidden-fresh"
 
 
+def _real_receipts(esplora: Esplora, script: bytes | None, addr: str | None) -> int:
+    """Count non-dust payments to a script/address (newest 25 confirmed + mempool)."""
+    txs = esplora.script_txs(script) if script is not None else esplora.address_txs(addr)
+    hexscript = script.hex() if script is not None else None
+    return sum(
+        1 for t in txs for o in t.get("vout", [])
+        if o.get("value", 0) >= DUST_SATS
+        and (o.get("scriptpubkey") == hexscript if hexscript else o.get("scriptpubkey_address") == addr)
+    )
+
+
 def classify_dests(esplora: Esplora, outputs: list[tuple[str, int, bytes | None, str | None]], limit: int = 10) -> list[Dest]:
     """outputs: (type, sats, script or None, address or None). Looks up reuse for hidden types."""
     dests = []
@@ -140,6 +157,8 @@ def classify_dests(esplora: Esplora, outputs: list[tuple[str, int, bytes | None,
                 try:
                     stats = esplora.script_stats(script) if script is not None else esplora.address(addr)
                     exposure = _exposure_from_stats(stats)
+                    if exposure == "hidden-reused" and _real_receipts(esplora, script, addr) <= 1:
+                        exposure = "hidden-fresh"
                 except Exception as e:
                     log.debug("reuse lookup failed: %s", e)
             dests.append(Dest(typ, value, exposure))
@@ -270,13 +289,16 @@ class BtcBlockScanner:
         era = "Satoshi-era " if satoshi else ""
         first_year = time.gmtime(min(times)).tm_year if times else "?"
         n = len(prevs)
-        title = f"{btc(total)} of {era}P2PK coins moved ({n} input{'s' if n > 1 else ''}, mined from {first_year})"
+        title = f"{btc(total)} of {era}P2PK coins moved ({n} coin{'s' if n > 1 else ''}, mined from {first_year})"
         h_range = f"{min(heights):,}–{max(heights):,}" if heights and min(heights) != max(heights) else f"{oldest:,}"
         coinbase = ", block rewards" if all(p["coinbase"] for p in prevs) else ""
+        others = len(tx.inputs) - n
+        other_inputs = (f"; plus {others} other input{'s' if others > 1 else ''} in the same tx "
+                        "(e.g. fee funding from a modern wallet, which links the two)") if others else ""
         url = f"https://mempool.space/tx/{tx.txid}"
         body = "\n".join([
             f"Block {height:,} · tx {link(url, tx.txid[:16] + '…')}",
-            f"Inputs: {n} P2PK output{'s' if n > 1 else ''} mined at height {h_range}{coinbase}, dormant up to {age:.1f} years",
+            f"Inputs: {n} P2PK output{'s' if n > 1 else ''} mined at height {h_range}{coinbase}, dormant up to {age:.1f} years{other_inputs}",
             "Outputs:",
             describe_dests(dests),
             pattern_line(dests),
