@@ -1,0 +1,12 @@
+# Ethereum accounts (EOAs) whose public key is exposed, watched for activity (trigger 2).
+# Any account that has ever sent a transaction has its public key on-chain.
+# Candidates: the largest EOAs on the Project Eleven Ethereum Risq List (skip contracts
+# such as the Lido WithdrawalVault or WETH; their risk is admin keys, see eth_contracts.yaml).
+#
+# An alert fires when the account's nonce rises (its key signed something):
+# warn if the balance fell by at least min_eth, otherwise info.
+
+accounts: []
+#  - address: "0x..."
+#    label: "Risq List EOA #1"
+#    min_eth: 100

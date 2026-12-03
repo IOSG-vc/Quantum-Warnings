@@ -1,0 +1,25 @@
+# Ethereum contracts whose admin and minting events are watched (trigger 4).
+#
+# kind selects the event set: usdc | usdt | safe | generic. Generic admin events
+# (ownership, proxy admin/upgrade, roles, pause) apply to every kind.
+# mint_info_usd / mint_warn_usd: report mints at or above these sizes (6-decimal tokens).
+# poll_owner: read owner() every poll, for contracts that emit no event when it changes.
+
+contracts:
+  - address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    label: USDC (Circle)
+    kind: usdc
+    mint_info_usd: 250000000
+    mint_warn_usd: 2000000000
+
+  - address: "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+    label: USDT (Tether)
+    kind: usdt
+    poll_owner: true
+    mint_info_usd: 500000000
+    mint_warn_usd: 3000000000
+
+  # Add bridge, rollup and security-council multisigs from the portfolio scan (memo action 6):
+  # - address: "0x..."
+  #   label: Example bridge multisig
+  #   kind: safe

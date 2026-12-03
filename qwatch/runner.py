@@ -1,0 +1,126 @@
+"""Wire watchers together and run them on their intervals."""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .alerts import Dispatcher, Slack
+from .btc import BtcAddressWatcher, BtcBlockScanner, Esplora, esplora_bases
+from .eth import EthAccountWatcher, EthContractWatcher, EthRpc
+from .github import GithubWatcher
+from .http import Http
+from .store import Store
+from .text import FeedWatcher, Keywords, TextPipeline
+from .x_sorsa import Sorsa, XWatcher, account_queries, monthly_requests, tracked_accounts
+
+log = logging.getLogger(__name__)
+
+
+class App:
+    def __init__(self, cfg: dict, dry_run: bool = False):
+        self.cfg = cfg
+        self.http = Http()
+        self.store = Store(cfg["state_path"])
+        webhook = cfg["_secrets"]["slack_webhook"]
+        if not webhook and not dry_run:
+            log.warning("SLACK_WEBHOOK_URL is not set: alerts will be printed to stdout")
+        slack = Slack(self.http, webhook) if webhook and not dry_run else None
+        self.dispatch = Dispatcher(self.store, slack, cfg.get("slack", {}).get("mention_channel_on_critical", True),
+                                   dry_run=dry_run)
+        triager = None
+        tcfg = cfg.get("triage", {})
+        has_creds = any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")) \
+            or Path.home().joinpath(".config", "anthropic").is_dir()
+        if tcfg.get("enabled", True) and not has_creds:
+            log.warning("No Claude credentials found (ANTHROPIC_API_KEY or `ant auth login`): keyword rules only")
+        elif tcfg.get("enabled", True):
+            try:
+                from .triage import Triager
+                triager = Triager(tcfg.get("model", "claude-opus-5-5"), tcfg.get("effort", "low"), self.dispatch)
+            except Exception as e:
+                log.warning("Claude triage unavailable (%s); using keyword rules only", e)
+        self.pipeline = TextPipeline(Keywords(cfg.get("keywords", {})), triager, self.dispatch)
+        self.esplora = Esplora(self.http, esplora_bases(cfg))
+        self.eth = EthRpc(self.http, cfg.get("eth", {}).get("rpc_url", "https://ethereum-rpc.publicnode.com"))
+        self.sorsa = Sorsa(self.http, cfg["_secrets"]["sorsa_key"]) if cfg["_secrets"]["sorsa_key"] else None
+        self.watchers = self._build_watchers()
+
+    def _build_watchers(self) -> list:
+        c, s, d = self.cfg, self.store, self.dispatch
+        ws = [
+            BtcBlockScanner(c, s, self.esplora, d),
+            BtcAddressWatcher(c, s, self.esplora, d),
+            EthContractWatcher(c, s, self.eth, d),
+            EthAccountWatcher(c, s, self.eth, d),
+            FeedWatcher(c, s, self.http, self.pipeline, d),
+            GithubWatcher(c, s, self.http, self.pipeline, d),
+        ]
+        x = c.get("x", {})
+        if self.sorsa:
+            official = set(x.get("official_accounts") or [])
+            ws.append(XWatcher("x_accounts", account_queries(tracked_accounts(x)), x.get("accounts_poll_minutes", 6) * 60,
+                               self.sorsa, s, self.pipeline, official, require_keywords=True))
+            if x.get("searches"):
+                ws.append(XWatcher("x_search", x["searches"], x.get("search_poll_minutes", 60) * 60,
+                                   self.sorsa, s, self.pipeline, official, require_keywords=False))
+            log.info("X via Sorsa: about %s requests/month at current intervals", f"{monthly_requests(c):,}")
+        else:
+            log.warning("SORSA_API_KEY is not set: X watchers disabled")
+        disabled = set(c.get("disabled_watchers") or [])
+        return [w for w in ws if w.name not in disabled]
+
+    def run_watcher(self, w) -> None:
+        t0 = time.time()
+        try:
+            w.poll()
+            self.dispatch.health(w.name)
+            log.debug("%s ok in %.1fs", w.name, time.time() - t0)
+        except Exception as e:
+            if log.isEnabledFor(logging.DEBUG):
+                log.exception("%s failed", w.name)
+            self.dispatch.health(w.name, e)
+
+    def once(self, only: str | None = None) -> None:
+        for w in self.watchers:
+            if only and w.name != only:
+                continue
+            log.info("polling %s", w.name)
+            self.run_watcher(w)
+
+    def digest_extra(self) -> list[str]:
+        lines = []
+        if self.sorsa:
+            try:
+                u = self.sorsa.usage()
+                lines.append(f"Sorsa requests left this period: {u.get('remaining_requests', '?'):,} "
+                             f"of {u.get('key_requests', '?'):,}")
+            except Exception as e:
+                lines.append(f"Sorsa usage check failed: {type(e).__name__}")
+        return lines
+
+    def maybe_digest(self) -> None:
+        hour = self.cfg.get("slack", {}).get("digest_hour_utc", 8)
+        now = datetime.now(timezone.utc)
+        today = now.strftime("%Y-%m-%d")
+        if now.hour >= hour and self.store.get("digest.last_date") != today:
+            try:
+                self.dispatch.send_digest(extra_lines=self.digest_extra())
+                self.store.set("digest.last_date", today)
+                self.store.prune_seen()
+            except Exception as e:
+                log.error("digest failed: %s", e)
+
+    def run_forever(self) -> None:
+        next_run = {w.name: 0.0 for w in self.watchers}
+        log.info("running %d watchers: %s", len(self.watchers), ", ".join(w.name for w in self.watchers))
+        while True:
+            for w in self.watchers:
+                if time.time() >= next_run[w.name]:
+                    self.run_watcher(w)
+                    next_run[w.name] = time.time() + w.interval
+            self.maybe_digest()
+            time.sleep(5)

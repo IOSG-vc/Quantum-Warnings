@@ -1,0 +1,47 @@
+# Bitcoin addresses watched for outflows (checked every poll, including the mempool).
+#
+# group:
+#   canary    -> its public key has been exposed for years; only the owner or a broken
+#                key can move it. Severity set per entry.
+#   custodian -> trigger 3 (a custodian leaving exposed addresses). Default: warn.
+#   exposed   -> large exposed-key holders, e.g. top Project Eleven Risq List entries
+#                (trigger 2). Default: warn.
+# min_btc:  ignore smaller outflows (default 1).
+# severity: override the group default. Any outflow >= btc.address_watch.critical_btc is critical.
+#
+# Esplora returns an address's 25 newest confirmed txs plus its mempool txs; very busy
+# hot wallets can outrun a 2-minute poll, so prefer cold wallets here.
+
+addresses:
+  # --- Canaries -------------------------------------------------------------------
+  # Genesis block public key (exposed since 2009). ~57.7 BTC of later gifts sit at its
+  # P2PKH address and have never moved (checked Dec 3, 2026).
+  - address: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
+    label: "Genesis address"
+    group: canary
+    severity: critical
+    min_btc: 0
+
+  # 2015 puzzle transaction (08389f34…cd15): key n lies in a known n-bit range, and
+  # every fifth key's public key was exposed on purpose. A generic attack on puzzle n
+  # costs about 2^(n/2) operations. #135 (2^67.5) was solved; #140-#160 were unsolved
+  # on Dec 3, 2026 with 14-16 BTC each. A solve of #150+ would be hard to explain
+  # without a better ECDLP attack; #140/#145 could plausibly fall to brute force.
+  - {address: 1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo, label: "Puzzle #140 (exposed key, ~2^70 generic work)", group: canary, severity: warn}
+  - {address: 19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg, label: "Puzzle #145 (exposed key, ~2^72.5 generic work)", group: canary, severity: warn}
+  - {address: 1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy, label: "Puzzle #150 (exposed key, ~2^75 generic work)", group: canary, severity: critical}
+  - {address: 1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ, label: "Puzzle #155 (exposed key, ~2^77.5 generic work)", group: canary, severity: critical}
+  - {address: 1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv, label: "Puzzle #160 (exposed key, ~2^80 generic work)", group: canary, severity: critical}
+
+  # --- Custodians (trigger 3) ---------------------------------------------------
+  # Widely labelled as a Binance cold wallet; it has spent before, so its keys are exposed.
+  # Add the rest from Binance's proof-of-reserves list (https://www.binance.com/proof-of-reserves,
+  # download needs a login) and the addresses named in Drake's Dec 3 post.
+  - address: 34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo
+    label: "Binance cold wallet (34xp4v…)"
+    group: custodian
+    min_btc: 100
+
+  # --- Large exposed holders (trigger 2) ----------------------------------------------
+  # Add top entries from the Project Eleven Bitcoin Risq List here, e.g.:
+  # - {address: "...", label: "Risq List #1", group: exposed, min_btc: 10}
