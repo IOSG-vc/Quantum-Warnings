@@ -203,3 +203,30 @@ def test_store_close_folds_wal_into_db(tmp_path):
     s.close()
     assert not (tmp_path / "q.db-wal").exists() or (tmp_path / "q.db-wal").stat().st_size == 0
     assert Store(str(path)).get("k") == 1
+
+
+def test_github_identity_token_refresh(tmp_path, monkeypatch):
+    import httpx
+
+    from qwatch import triage
+
+    path = tmp_path / "jwt"
+    calls = []
+
+    def fake_get(url, headers, timeout):
+        calls.append(url)
+        return httpx.Response(200, json={"value": f"jwt-{len(calls)}"}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(triage.httpx, "get", fake_get)
+    for k in ("ACTIONS_ID_TOKEN_REQUEST_URL", "ANTHROPIC_FEDERATION_RULE_ID"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("ANTHROPIC_IDENTITY_TOKEN_FILE", str(path))
+    assert not triage.refresh_github_identity_token()  # not on Actions: nothing to do
+
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://gh.example/token?api-version=2.0")
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req")
+    monkeypatch.setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_x")
+    assert triage.refresh_github_identity_token()
+    assert path.read_text() == "jwt-1" and calls[0].endswith("&audience=https://api.anthropic.com")
+    assert not triage.refresh_github_identity_token()  # still fresh
+    assert triage.refresh_github_identity_token(max_age_s=0) and path.read_text() == "jwt-2"

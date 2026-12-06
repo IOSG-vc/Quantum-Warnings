@@ -31,10 +31,11 @@ Watches for the six monitoring triggers in the Dec 3, 2026 memo, *NSA/CISA Quant
    |---|---|
    | `SLACK_WEBHOOK_URL` | Required. Slack incoming webhook for the alerts channel. Runs fail until it is set, so alerts never go to the log instead |
    | `SORSA_API_KEY` | X monitoring. Without it the X watchers are off |
-   | `ANTHROPIC_API_KEY` | Optional: Claude triage. Create one in the Claude Console under API keys |
    | `ETH_RPC_URL` | Optional: your own Ethereum RPC (default: public node) |
 
    GitHub API calls use the workflow's own token; nothing to add.
+
+   **Claude triage (optional), with no key stored:** in the Claude Console, open **Workload identity > Connect workload > GitHub Actions** (an organization admin has to do this). Limit the rule to this repository's `main` branch: subject `repo:IOSG-vc/Quantum-Warnings:ref:refs/heads/main`, claim `repository_owner` = `IOSG-vc`, audience `https://api.anthropic.com`, scope `workspace:developer`. Then add the four IDs it shows as repository **variables** (the Variables tab next to Secrets; they are identifiers, not secrets): `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID`. Each run then gets a short-lived Anthropic token from GitHub's proof of which repo and branch it is. An `ANTHROPIC_API_KEY` secret works too, but is a long-lived key to guard and rotate.
 2. **Actions > qwatch > Run workflow**, command `check`: tests every source and posts a test message to Slack.
 3. From then on it runs by itself. The first run records what already exists and alerts only on what comes after.
 
