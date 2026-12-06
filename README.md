@@ -66,7 +66,7 @@ To keep it running on a Mac, use a `launchd` agent or `tmux`. On a small Linux V
 
 ## Lists to fill in (memo action 3)
 
-- `watch/btc_addresses.yaml`: Binance's exposed cold wallets and the top 40 of the Project Eleven Bitcoin Risq List are in, except 8 long P2WSH addresses (ranks 6, 12, 19, 22, 25, 29, 34 and 39) still to add.
+- `watch/btc_addresses.yaml`: Binance's exposed cold wallets and the top 40 of the Project Eleven Bitcoin Risq List are in. Add more Risq List entries as balances shift.
 - `watch/eth_contracts.yaml`: admin multisigs of major public infrastructure, such as bridges and stablecoin issuers (`kind: safe`).
 - `watch/eth_accounts.yaml`: the Ethereum Risq List EOAs still holding 90,000 ETH or more are in. Mark an account `busy: true` if it signs routinely, so it alerts only on a large balance drop.
 - `config.yaml` `x.accounts`: anyone else worth following. `qwatch check` flags handles that don't resolve.
