@@ -519,12 +519,14 @@ class BtcAddressWatcher:
         group = e.get("group", "exposed")
         severity, trigger = GROUP_DEFAULTS.get(group, ("warn", "T2"))
         severity = e.get("severity", severity)
-        if net >= self.critical_sats:
-            severity = "critical"
         outs = [(ESPLORA_TYPE_MAP.get(o.get("scriptpubkey_type"), "other"), o["value"],
                  bytes.fromhex(o["scriptpubkey"]), None)
                 for o in tx["vout"] if o.get("scriptpubkey_address") != addr]
         dests = classify_dests(self.esplora, outs)
+        # A large move into hidden-key outputs is a migration (or theft): critical. Topping up an
+        # exposed hot wallet is routine for a custodian, so it keeps the group's severity.
+        if net >= self.critical_sats and dest_pattern(dests) in ("fresh", "reused"):
+            severity = "critical"
         st = tx.get("status", {})
         where = f"block {st['block_height']:,}" if st.get("confirmed") else "mempool (unconfirmed)"
         url = f"https://mempool.space/tx/{tx['txid']}"

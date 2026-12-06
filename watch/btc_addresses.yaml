@@ -7,7 +7,10 @@
 #   exposed   -> large exposed-key holders, e.g. top Project Eleven Risq List entries
 #                (trigger 2). Default: warn.
 # min_btc:  ignore smaller outflows (default 1).
-# severity: override the group default. Any outflow >= btc.address_watch.critical_btc is critical.
+# severity: override the group default. An outflow >= btc.address_watch.critical_btc is critical when it
+#           goes to hidden-key outputs (migration, or theft); a top-up of an exposed hot wallet stays warn.
+#
+# This repo is public: never list fund or portfolio-company addresses here.
 #
 # Esplora returns an address's 25 newest confirmed txs plus its mempool txs; very busy
 # hot wallets can outrun a 2-minute poll, so prefer cold wallets here.
@@ -34,13 +37,18 @@ addresses:
   - {address: 1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv, label: "Puzzle #160 (exposed key, ~2^80 generic work)", group: canary, severity: critical}
 
   # --- Custodians (trigger 3) ---------------------------------------------------
-  # Widely labelled as a Binance cold wallet; it has spent before, so its keys are exposed.
-  # Add the rest from Binance's proof-of-reserves list (https://www.binance.com/proof-of-reserves,
-  # download needs a login) and the addresses named in Drake's Dec 3 post.
-  - address: 34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo
-    label: "Binance cold wallet (34xp4v…)"
-    group: custodian
-    min_btc: 100
+  # Binance's proof-of-reserves BTC addresses, as mirrored by DefiLlama
+  # (DefiLlama-Adapters, projects/helper/bitcoin-book/index.js; Binance's own list needs a login).
+  # Of its 36 addresses, these four cold wallets held nearly all of it on Dec 6, 2026, and
+  # all have spent before, so their keys are exposed. min_btc 1,000 skips small hot-wallet top-ups.
+  # Not listed: 1Pzaqw98PeRfyHypfqyEgg5yycJRsENrE7 (~4,400 BTC), a busy wallet that sends
+  # 500-600 BTC several times a day, and 34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo, Binance's largest
+  # cold wallet, which moved 248,598 BTC into six fresh hidden-key P2WPKH addresses on
+  # Dec 6, 2026 (14:19-17:30 UTC) and is now empty.
+  - {address: 3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6, label: "Binance cold wallet 3M219K… (197,512 BTC on Dec 6)", group: custodian, min_btc: 1000}
+  - {address: 3LYJfcfHPXYJreMsASk2jkn69LWEYKzexb, label: "Binance cold wallet 3LYJfc… (68,200 BTC on Dec 6)", group: custodian, min_btc: 1000}
+  - {address: 1PJiGp2yDLvUgqeBsuZVCBADArNsk6XEiw, label: "Binance cold wallet 1PJiGp… (42,253 BTC on Dec 6)", group: custodian, min_btc: 1000}
+  - {address: bc1q7t9fxfaakmtk8pj7tdxjvwsng6y9x76czuaf5h, label: "Binance cold wallet bc1q7t9f… (6,272 BTC on Dec 6)", group: custodian, min_btc: 1000}
 
   # --- Large exposed holders (trigger 2) ----------------------------------------------
   # Add top entries from the Project Eleven Bitcoin Risq List here, e.g.:

@@ -54,7 +54,8 @@ btc:
   address_watch:
     file: watch/btc_addresses.yaml
     poll_seconds: 120
-    critical_btc: 5000             # any watched outflow this large is critical
+    critical_btc: 5000             # an outflow this large into hidden-key outputs (migration or theft) is critical;
+                                   # into exposed-key outputs (e.g. topping up a hot wallet) it stays warn
 
 # --- Ethereum (any JSON-RPC endpoint; override with ETH_RPC_URL) ----------------
 eth:

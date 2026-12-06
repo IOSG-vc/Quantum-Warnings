@@ -262,3 +262,31 @@ def test_p2pk_warnings_from_one_run_become_one_summary(capsys):
     assert "…and 2 more" in summary.body and "replay-btc 100 111" in summary.body
     assert not d.emit(txs[3]) and not d.emit(cluster)  # folded alerts never post later
     assert d.emit(summary) and "CRITICAL" in capsys.readouterr().out
+
+
+def test_large_custodian_outflow_is_critical_only_into_hidden_keys(tmp_path):
+    from qwatch.btc import BtcAddressWatcher
+
+    addr = "3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6"
+    (tmp_path / "w.yaml").write_text(
+        f"addresses:\n  - {{address: {addr}, label: Binance, group: custodian, min_btc: 1000}}\n")
+
+    class FakeEsplora:  # every hidden-key output looks fresh
+        def script_stats(self, s):
+            return {"chain_stats": {"tx_count": 1, "spent_txo_count": 0}, "mempool_stats": {}}
+
+    w = BtcAddressWatcher({"btc": {"address_watch": {"file": str(tmp_path / "w.yaml"), "critical_btc": 5000}}},
+                          Store(":memory:"), FakeEsplora(), None)
+    [e] = w.entries
+
+    def tx(out_type, sats):
+        return {"txid": "ab" * 32, "status": {"confirmed": True, "block_height": 979_100},
+                "vin": [{"prevout": {"scriptpubkey_address": addr, "value": sats + 10**8}}],
+                "vout": [{"scriptpubkey_type": out_type, "scriptpubkey": "00" * 22, "value": sats},
+                         {"scriptpubkey_type": "p2sh", "scriptpubkey": "a9" * 23, "value": 10**8,
+                          "scriptpubkey_address": addr}]}
+
+    assert w._outflow_alert(e, tx("v0_p2wpkh", 40_000 * 10**8)).severity == "critical"  # migration
+    assert w._outflow_alert(e, tx("v1_p2tr", 40_000 * 10**8)).severity == "warn"  # into an exposed key
+    assert w._outflow_alert(e, tx("v0_p2wpkh", 2_000 * 10**8)).severity == "warn"  # below critical_btc
+    assert w._outflow_alert(e, tx("v0_p2wpkh", 500 * 10**8)) is None  # below min_btc
