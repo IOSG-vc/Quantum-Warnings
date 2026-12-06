@@ -39,6 +39,10 @@ btc:
     critical_btc: 1000
     cluster_window_blocks: 6
     cluster_critical: 10           # this many separate P2PK-spending txs inside the window -> critical
+    # When one run finds this many warn-level P2PK transactions, it posts ONE summary (count, BTC,
+    # coin ages, destinations, pace, first 10 txs) instead of one post each. The summary is critical
+    # if the cluster threshold was reached. A single spend of critical_btc or more still posts on its own.
+    summary_min_txs: 2
 
   # Trigger 5: BIP9 soft-fork signalling in block versions (bits 0-12).
   version_bits:
@@ -99,18 +103,22 @@ github:
     - "repo:ethereum/pm is:issue quantum"
 
 # --- X via Sorsa (needs SORSA_API_KEY) ------------------------------------------
-# Accounts are packed into a few "from:a OR from:b" searches (one request each per
-# poll). The 23 handles below fit in 2 searches. Every 240 minutes (the GitHub Actions
-# schedule) that is ~900 requests/month; accounts every 10 and searches every 120 come
-# to ~9,700, within the Starter plan (10,000). `python -m qwatch check` prints the estimate.
+# Sorsa charges one request per call, whatever it returns. Accounts are packed into
+# "from:a OR from:b" searches of up to 400 characters: the 21 handles below fit in ONE,
+# so keep additions short or they spill into a second search (a second request per run).
+# Accounts every 240 minutes (each Actions run) plus the 3 X-wide searches once a day
+# is ~270 requests/month (Starter plan: 10,000); a busy stretch adds an extra page now
+# and then. `python -m qwatch check` prints the estimate and flags handles that don't resolve.
 x:
   accounts_poll_minutes: 240
-  search_poll_minutes: 240
+  search_poll_minutes: 1440   # X-wide searches once a day
   max_pages: 5          # pages fetched per search when every post on a page is new
   # Posts from these can reach critical (primary sources). Everyone else caps at warn.
-  official_accounts: [NSACyber, CISAgov, NIST, AnthropicAI, OpenAI, GoogleDeepMind, binance, coinbase, Tether_to, circle, ethereum, solana]
+  official_accounts: [NSACyber, CISAgov, NIST, AnthropicAI, OpenAI, GoogleDeepMind, binance, coinbase, circle, ethereum, solana]
   # Experts and analysts; their posts pass through the keyword filter first.
-  accounts: [drakefjustin, VitalikButerin, adam3us, lopp, FiloSottile, matthew_d_green, eastdakota, AndrewCurran_, aeyakovenko, cz_binance, glassnode]
+  accounts: [drakefjustin, VitalikButerin, adam3us, lopp, FiloSottile, matthew_d_green, eastdakota, AndrewCurran_, cz_binance, glassnode]
+  # Removed: Tether_to and aeyakovenko, which no longer resolve. Anatoly Yakovenko is probably @toly
+  # (fits in the one search); Tether's current handle is linked from tether.io. Add once `check` confirms them.
   # Whole-X searches (each costs one request per poll).
   searches:
     - "secp256k1 (broken OR attack OR weakened OR ECDLP) min_faves:20"

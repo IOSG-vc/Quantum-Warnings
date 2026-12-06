@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass
 
 import httpx
@@ -175,19 +176,41 @@ def describe_dests(dests: list[Dest], max_lines: int = 6) -> str:
     return "\n".join(lines)
 
 
-def pattern_line(dests: list[Dest]) -> str:
+def dest_pattern(dests: list[Dest]) -> str:
+    """fresh | exposed | reused | mixed: where a transaction's value went."""
     value = [d for d in dests if d.exposure != "data"]
     total = sum(d.value for d in value) or 1
-    exposed = sum(d.value for d in value if d.exposure.startswith("exposed"))
-    fresh = sum(d.value for d in value if d.exposure == "hidden-fresh")
-    if fresh == total:
-        return "Pattern: all value went to fresh outputs whose key stays hidden (fits an owner migrating)."
-    if exposed:
-        return f"Pattern: {btc(exposed)} went to outputs whose key is exposed (P2TR/P2PK, or an address that has spent before)."
+    if sum(d.value for d in value if d.exposure == "hidden-fresh") == total:
+        return "fresh"
+    if sum(d.value for d in value if d.exposure.startswith("exposed")):
+        return "exposed"
     if all(d.exposure.startswith("hidden") for d in value):
+        return "reused"
+    return "mixed"
+
+
+def pattern_line(dests: list[Dest]) -> str:
+    p = dest_pattern(dests)
+    if p == "fresh":
+        return "Pattern: all value went to fresh outputs whose key stays hidden (fits an owner migrating)."
+    if p == "exposed":
+        exposed = sum(d.value for d in dests if d.exposure.startswith("exposed"))
+        return f"Pattern: {btc(exposed)} went to outputs whose key is exposed (P2TR/P2PK, or an address that has spent before)."
+    if p == "reused":
         return ("Pattern: all value went to outputs whose key stays hidden, at addresses that have received "
                 "before (consolidating into one address fits a single owner).")
     return "Pattern: mixed destinations, including non-standard outputs."
+
+
+# How the summary of a run describes each destination pattern.
+PATTERN_SUMMARY = {
+    "fresh": "to fresh addresses whose key stays hidden (fits an owner migrating)",
+    "reused": "to hidden-key addresses that had received before (links the coins to one owner)",
+    "exposed": "to outputs whose key is exposed",
+    "mixed": "to mixed or non-standard outputs",
+}
+PATTERN_TAG = {"fresh": "fresh, key hidden", "reused": "address used before", "exposed": "*key exposed*", "mixed": "mixed"}
+SUMMARY_TX_LINES = 10
 
 
 # --- block scanner ----------------------------------------------------------
@@ -207,6 +230,7 @@ class BtcBlockScanner:
         self.satoshi_max = p.get("satoshi_era_max_height", 120000)
         self.cluster_window = p.get("cluster_window_blocks", 6)
         self.cluster_critical = p.get("cluster_critical", 10)
+        self.summary_min = p.get("summary_min_txs", 2)
         v = b.get("version_bits", {})
         self.vb_window = v.get("window_blocks", 144)
         self.vb_warn = v.get("warn_share", 0.10)
@@ -226,25 +250,82 @@ class BtcBlockScanner:
         start = max(last + 1, tip - self.max_catchup + 1)
         if start > last + 1:
             log.warning("btc: %d blocks behind, skipping to %d", start - last - 1, start)
-        for h in range(start, tip + 1):
-            self.process(h)
-            if h < tip:
-                time.sleep(0.5)  # catching up: don't burst raw-block downloads at the public API
+        alerts: list[Alert] = []
+        try:
+            for h in range(start, tip + 1):
+                alerts.extend(self.process(h))
+                if h < tip:
+                    time.sleep(0.5)  # catching up: don't burst raw-block downloads at the public API
+        finally:  # blocks already scanned are not scanned again, so post their alerts even if a later one failed
+            for a in self.group(alerts):
+                self.dispatch.emit(a)
 
-    def process(self, height: int, depth: int = 0) -> None:
+    def process(self, height: int, depth: int = 0) -> list[Alert]:
         block_hash = self.esplora.block_hash(height)
         block = parse_block(self.esplora.raw_block(block_hash))
         recent = self.store.get("btc.recent_hashes", {})
         prev = recent.get(str(height - 1))
+        alerts: list[Alert] = []
         if prev and prev != block.prev_hash and depth < 6:
             log.warning("btc: reorg at height %d, rescanning", height - 1)
-            self.process(height - 1, depth + 1)
-        for a in self.scan(height, block):
-            self.dispatch.emit(a)
+            alerts.extend(self.process(height - 1, depth + 1))
+        alerts.extend(self.scan(height, block))
         self._update_version_bits(height, block.version)
         recent[str(height)] = block_hash
         self.store.set("btc.recent_hashes", {k: v for k, v in recent.items() if int(k) > height - 12})
         self.store.set("btc.last_height", max(height, self.store.get("btc.last_height", 0) or 0))
+        return alerts
+
+    # One summary per poll ------------------------------------------------------
+    def group(self, alerts: list[Alert]) -> list[Alert]:
+        """Fold a poll's per-transaction P2PK warnings, and any cluster alerts, into one summary.
+        A single large spend (critical on its own) and small ones (info, for the digest) stay as they are."""
+        txs = [a for a in alerts if a.data.get("kind") == "p2pk" and a.severity == "warn"]
+        if len(txs) < max(2, self.summary_min):
+            return alerts
+        clusters = [a for a in alerts if a.data.get("kind") == "p2pk-cluster"]
+        folded = {id(a) for a in txs + clusters}
+        for a in txs + clusters:
+            self.dispatch.fold(a)
+        return [a for a in alerts if id(a) not in folded] + [self._summary(txs, bool(clusters))]
+
+    def _summary(self, txs: list[Alert], cluster_hit: bool) -> Alert:
+        d = sorted((a.data for a in txs), key=lambda x: x["block"])
+        coins = sum(x["coins"] for x in d)
+        sats = sum(x["sats"] for x in d)
+        lo, hi = d[0]["block"], d[-1]["block"]
+        sat_coins = sum(x["coins"] for x in d if x["satoshi"])
+        era = "Satoshi-era " if sat_coins == coins else ""
+        blocks = f"block {lo:,}" if lo == hi else f"blocks {lo:,}–{hi:,}"
+        title = f"{coins} {era}P2PK coins moved: {btc(sats)} in {len(d)} transactions ({blocks})"
+        years = sorted({y for x in d for y in x["years"]})
+        mined = (f"mined at heights {min(x['mined_lo'] for x in d):,}–{max(x['mined_hi'] for x in d):,}"
+                 + (f" ({years[0]}–{years[-1]})" if years else ""))
+        if era == "":
+            mined += f"; {sat_coins} of the coins are Satoshi-era"
+        pats = Counter(x["pattern"] for x in d)
+        where = "; ".join(f"{pats[p]} {PATTERN_SUMMARY[p]}" for p in PATTERN_SUMMARY if pats[p])
+        peak = max(x["cluster"] for x in d)
+        pace = f"up to {peak} P2PK transactions within {self.cluster_window} blocks"
+        if cluster_hit:
+            pace += (f", at or over the critical threshold of {self.cluster_critical}. Many exposed-key coins moving "
+                     "at once is also the pattern an attacker working through the exposed-key list would produce")
+        lines = [f"*What moved:* {coins} coin{'s' if coins > 1 else ''}, {mined}.",
+                 f"*Where it went:* {where}.",
+                 f"*Pace:* {pace}."]
+        linked = sum(1 for x in d if x["other_inputs"])
+        if linked:
+            lines.append(f"*Linked wallet:* {linked} of {len(d)} transactions also spent inputs from another wallet "
+                         "(e.g. fee funding), which links the old coins to it.")
+        lines.append("_On-chain data cannot tell an owner from someone who broke the key._")
+        lines.append("*Transactions:*")
+        for x in d[:SUMMARY_TX_LINES]:
+            url = f"https://mempool.space/tx/{x['txid']}"
+            lines.append(f"• {btc(x['sats'])} · block {x['block']:,} · {link(url, x['txid'][:12] + '…')} · {PATTERN_TAG[x['pattern']]}")
+        if len(d) > SUMMARY_TX_LINES:
+            lines.append(f"…and {len(d) - SUMMARY_TX_LINES} more. Every transaction in detail: `qwatch replay-btc {lo} {hi}`")
+        severity = "critical" if cluster_hit else "warn"
+        return Alert(severity, "T2", title, "\n".join(lines), self.name, f"p2pk-batch:{lo}-{hi}:{d[0]['txid'][:16]}")
 
     # P2PK spends -----------------------------------------------------------
     def scan(self, height: int, block) -> list[Alert]:
@@ -292,6 +373,7 @@ class BtcBlockScanner:
         first_year = time.gmtime(min(times)).tm_year if times else "?"
         n = len(prevs)
         title = f"{btc(total)} of {era}P2PK coins moved ({n} coin{'s' if n > 1 else ''}, mined from {first_year})"
+        pattern = dest_pattern(dests)
         h_range = f"{min(heights):,}–{max(heights):,}" if heights and min(heights) != max(heights) else f"{oldest:,}"
         coinbase = ", block rewards" if all(p["coinbase"] for p in prevs) else ""
         others = len(tx.inputs) - n
@@ -307,7 +389,11 @@ class BtcBlockScanner:
             f"P2PK spends of ≥{self.min_sats / 1e8:g} BTC in the last {self.cluster_window} blocks: {cluster}",
             "_On-chain data cannot tell an owner from someone who broke the key._",
         ])
-        return Alert(severity, "T2", title, body, self.name, f"p2pk:{tx.txid}", url)
+        data = {"kind": "p2pk", "txid": tx.txid, "block": height, "sats": total, "coins": n, "satoshi": satoshi,
+                "mined_lo": min(heights) if heights else oldest, "mined_hi": max(heights) if heights else oldest,
+                "years": sorted({time.gmtime(t).tm_year for t in times}), "pattern": pattern,
+                "other_inputs": others > 0, "cluster": cluster}
+        return Alert(severity, "T2", title, body, self.name, f"p2pk:{tx.txid}", url, data=data)
 
     def _cluster_add(self, height: int, txid: str) -> int:
         events = self.store.get("btc.p2pk_events", [])
@@ -328,7 +414,8 @@ class BtcBlockScanner:
         title = f"{len(events)} separate transactions spent P2PK coins in the last {self.cluster_window} blocks"
         body = ("Many exposed-key outputs moving at once is the pattern an attacker working through the "
                 "exposed-key list would produce. Check the individual T2 alerts and follow-on moves.")
-        return [Alert("critical", "T2", title, body, self.name, f"p2pk-cluster:{height}")]
+        return [Alert("critical", "T2", title, body, self.name, f"p2pk-cluster:{height}",
+                      data={"kind": "p2pk-cluster", "count": len(events)})]
 
     # version bits ------------------------------------------------------------
     def _backfill_version_bits(self, tip: int) -> None:

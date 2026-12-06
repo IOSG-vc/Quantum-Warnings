@@ -13,7 +13,7 @@ Watches for the six monitoring triggers in the Dec 3, 2026 memo, *NSA/CISA Quant
 | Trigger | Source | How it detects |
 |---|---|---|
 | **T1** Algorithm named, runtime or PoC | CISA advisories, NIST, Google Security, IACR ePrint, arXiv cs.CR, Cloudflare, Valsorda; X accounts (NSA, CISA, NIST, AI labs, Drake, Valsorda and others) | Keyword filter, then Claude classifies. Preprints and expert posts cap at warn; primary sources can reach critical |
-| **T2** Dormant or exposed coins moving | Every Bitcoin block (raw block, parsed locally) | Any spend of a **P2PK** output (public key on-chain since it was mined). Satoshi-era coins (height ≤ 120,000) alert as warn; ≥1,000 BTC, or ≥10 separate P2PK-spending transactions within 6 blocks, as critical. Each alert says whether the coins went to fresh hidden-key outputs (fits an owner migrating) or to exposed ones |
+| **T2** Dormant or exposed coins moving | Every Bitcoin block (raw block, parsed locally) | Any spend of a **P2PK** output (public key on-chain since it was mined). Satoshi-era coins (height ≤ 120,000) alert as warn; ≥1,000 BTC, or ≥10 separate P2PK-spending transactions within 6 blocks, as critical. Each alert says whether the coins went to fresh hidden-key outputs (fits an owner migrating) or to exposed ones. When a run finds several, it posts one summary instead of one post per coin |
 | | Watched Ethereum accounts | Nonce rises on an exposed-key account (you add the list) |
 | **T3** Custodian leaving exposed addresses | `watch/btc_addresses.yaml`, polled on every run (every 2 min on your own machine), including the mempool | Outflows, with each destination classified as fresh and hidden, reused, or exposed (P2TR/P2PK, or an address that has spent before) |
 | **T4** Key rotation or incident | USDC and USDT contracts, plus multisigs you add | Ownership, proxy admin or upgrade, minter, pause and multisig signer or threshold events; USDT `owner()` is polled because it emits no event; large mints. Plus incident keywords in text sources |
@@ -73,7 +73,7 @@ To keep it running on a Mac, use a `launchd` agent or `tmux`. On a small Linux V
 
 ## Costs
 
-- **Sorsa:** 2 account searches plus 3 keyword searches every 4 hours comes to about 900 requests a month (more when a busy stretch needs extra pages). Accounts every 10 min and searches every 2 h would be about 9,700 (Starter plan: 10,000). `check` prints the estimate after you edit the config.
+- **Sorsa:** one request per call, whatever it returns. One combined account search every 4 hours plus 3 X-wide searches once a day comes to about 270 requests a month (Starter plan: 10,000); a busy stretch adds an extra page now and then. `check` prints the estimate after you edit the config.
 - **Claude:** one call per keyword-matched item (Claude Opus 5.5, low effort, about 2,500 input tokens). Roughly $0.01–0.03 per item, and typically 20–60 items a day. The call uses server-side refusal fallbacks, so a declined classification is retried on another model.
 - **GitHub Actions:** free while the repo is public. In a private repo, 6 runs a day of 1–3 minutes each is about 400 minutes a month, within the organization's included minutes.
 - **mempool.space, the public Ethereum RPC, GitHub:** free, within their rate limits. Set `GITHUB_TOKEN` and `ETH_RPC_URL` (for example Alchemy) for headroom.
@@ -83,7 +83,7 @@ To keep it running on a Mac, use a `launchd` agent or `tmux`. On a small Linux V
 - **No mempool-wide view.** P2PK spends are caught when they confirm (about 10 minutes). Watched addresses are caught from the mempool. Spotting two conflicting spends of the same exposed coin (the clearest theft signal) needs your own node.
 - **Old non-P2PK coins.** Only P2PK spends are detected generally. Exposed P2PKH or reused-address coins are covered only if they are on a watchlist, because checking every input's age would take one API call per input.
 - **Theft and migration look the same on-chain.** Alerts describe the destination pattern; they cannot tell an owner from an attacker.
-- **One alert per transaction.** A wave like Dec 3 (one 50 BTC coin per transaction) produces one warn post per coin. If that proves too noisy, lower `btc.p2pk.satoshi_era_max_height` (coins older than it always alert as warn) or raise `warn_btc`.
+- **One summary per run.** Waves like Dec 3–6 (hundreds of 50 BTC coins, one per transaction) produce one post per run: count, BTC, coin ages, destinations, pace and the first 10 transactions. It is critical when 10 or more moved within 6 blocks. `replay-btc` still prints every transaction.
 - **Public APIs rate-limit bursts.** `replay-btc` over many blocks can get your IP throttled by mempool.space; the client then fails over to blockstream.info. Normal operation fetches one block about every 10 minutes.
 - **NSA and CISA news have no machine-readable feed** (their sites refuse automated clients). They are covered through @NSACyber and @CISAgov on X, plus the CISA advisories feed.
 - **On the 4-hour schedule, an alert can arrive up to about 4 hours after the event**, including for watched addresses (polled every 2 minutes when run on your own machine). GitHub can start scheduled runs late, or skip them when it is busy; the next run catches up on missed blocks (up to 72) and items. A watched address with more than about 25 transactions in one gap can have some missed.
