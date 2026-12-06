@@ -64,12 +64,14 @@ On first start, each source records what already exists and alerts only on new i
 
 To keep it running on a Mac, use a `launchd` agent or `tmux`. On a small Linux VM, use a `systemd` service with `Restart=always`. It needs no inbound ports and uses little CPU or memory.
 
-## Lists to fill in (memo actions 3 and 6)
+## Lists to fill in (memo action 3)
 
-- `watch/btc_addresses.yaml`: Binance's proof-of-reserves addresses (the download needs a login), the addresses named in Drake's Dec 3 post, and the top entries from the Project Eleven Bitcoin Risq List.
-- `watch/eth_contracts.yaml`: bridge, rollup and security-council multisigs for portfolio companies (`kind: safe`).
-- `watch/eth_accounts.yaml`: the largest EOAs on the Ethereum Risq List.
+- `watch/btc_addresses.yaml`: Binance's exposed cold wallets and the top 40 of the Project Eleven Bitcoin Risq List are in. Add more Risq List entries as balances shift.
+- `watch/eth_contracts.yaml`: admin multisigs of major public infrastructure, such as bridges and stablecoin issuers (`kind: safe`).
+- `watch/eth_accounts.yaml`: the Ethereum Risq List EOAs still holding 90,000 ETH or more are in. Mark an account `busy: true` if it signs routinely, so it alerts only on a large balance drop.
 - `config.yaml` `x.accounts`: anyone else worth following. `qwatch check` flags handles that don't resolve.
+
+This repo is public, so never list fund or portfolio-company addresses.
 
 ## Costs
 

@@ -262,3 +262,67 @@ def test_p2pk_warnings_from_one_run_become_one_summary(capsys):
     assert "…and 2 more" in summary.body and "replay-btc 100 111" in summary.body
     assert not d.emit(txs[3]) and not d.emit(cluster)  # folded alerts never post later
     assert d.emit(summary) and "CRITICAL" in capsys.readouterr().out
+
+
+def test_large_custodian_outflow_is_critical_only_into_hidden_keys(tmp_path):
+    from qwatch.btc import BtcAddressWatcher
+
+    addr = "3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6"
+    (tmp_path / "w.yaml").write_text(
+        f"addresses:\n  - {{address: {addr}, label: Binance, group: custodian, min_btc: 1000}}\n")
+
+    class FakeEsplora:  # every hidden-key output looks fresh
+        def script_stats(self, s):
+            return {"chain_stats": {"tx_count": 1, "spent_txo_count": 0}, "mempool_stats": {}}
+
+    w = BtcAddressWatcher({"btc": {"address_watch": {"file": str(tmp_path / "w.yaml"), "critical_btc": 5000}}},
+                          Store(":memory:"), FakeEsplora(), None)
+    [e] = w.entries
+
+    def tx(out_type, sats):
+        return {"txid": "ab" * 32, "status": {"confirmed": True, "block_height": 979_100},
+                "vin": [{"prevout": {"scriptpubkey_address": addr, "value": sats + 10**8}}],
+                "vout": [{"scriptpubkey_type": out_type, "scriptpubkey": "00" * 22, "value": sats},
+                         {"scriptpubkey_type": "p2sh", "scriptpubkey": "a9" * 23, "value": 10**8,
+                          "scriptpubkey_address": addr}]}
+
+    assert w._outflow_alert(e, tx("v0_p2wpkh", 40_000 * 10**8)).severity == "critical"  # migration
+    assert w._outflow_alert(e, tx("v1_p2tr", 40_000 * 10**8)).severity == "warn"  # into an exposed key
+    assert w._outflow_alert(e, tx("v0_p2wpkh", 2_000 * 10**8)).severity == "warn"  # below critical_btc
+    assert w._outflow_alert(e, tx("v0_p2wpkh", 500 * 10**8)) is None  # below min_btc
+
+
+def test_busy_eth_account_alerts_only_on_a_large_drop(tmp_path):
+    from qwatch.eth import EthAccountWatcher
+
+    (tmp_path / "a.yaml").write_text(
+        "accounts:\n"
+        "  - {address: '0xaa', label: quiet, min_eth: 1000}\n"
+        "  - {address: '0xbb', label: busy, min_eth: 20000, busy: true}\n")
+    state = {"0xaa": [1, 100_000], "0xbb": [5000, 500_000]}
+
+    class FakeRpc:
+        def batch(self, calls):
+            out = []
+            for method, (addr, _) in calls:
+                nonce, bal = state[addr]
+                out.append(hex(nonce) if method == "eth_getTransactionCount" else hex(bal * 10**18))
+            return out
+
+    class Sink:
+        alerts = []
+
+        def emit(self, a):
+            self.alerts.append(a)
+
+    w = EthAccountWatcher({"eth": {"accounts_file": str(tmp_path / "a.yaml")}}, Store(":memory:"), FakeRpc(), Sink())
+    w.poll()  # baseline
+    assert Sink.alerts == []
+
+    state["0xaa"], state["0xbb"] = [2, 99_990], [5100, 490_000]  # small moves
+    w.poll()
+    assert [(a.title.split(":")[0], a.severity) for a in Sink.alerts] == [("quiet", "info")]
+
+    state["0xaa"], state["0xbb"] = [3, 50_000], [5200, 400_000]  # large drops
+    w.poll()
+    assert [(a.title.split(":")[0], a.severity) for a in Sink.alerts[1:]] == [("quiet", "warn"), ("busy", "warn")]

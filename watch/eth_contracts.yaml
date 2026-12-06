@@ -19,7 +19,8 @@ contracts:
     mint_info_usd: 500000000
     mint_warn_usd: 3000000000
 
-  # Add bridge, rollup and security-council multisigs from the portfolio scan (memo action 6):
+  # Public infrastructure only (e.g. major bridges or stablecoin admin multisigs). This repo is
+  # public: never list fund or portfolio-company addresses here.
   # - address: "0x..."
   #   label: Example bridge multisig
   #   kind: safe
