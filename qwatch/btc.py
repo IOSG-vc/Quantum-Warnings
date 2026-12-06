@@ -487,7 +487,7 @@ class BtcAddressWatcher:
             except Exception as ex:
                 errors += 1
                 log.warning("btc address %s: %s", e.get("address"), ex)
-            time.sleep(0.5)
+            time.sleep(1)  # ~35 addresses: stay under the public API's rate limit
         if self.entries and errors == len(self.entries):
             raise RuntimeError("all address lookups failed")
 

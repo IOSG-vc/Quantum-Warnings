@@ -12,8 +12,8 @@
 #
 # This repo is public: never list fund or portfolio-company addresses here.
 #
-# Esplora returns an address's 25 newest confirmed txs plus its mempool txs; very busy
-# hot wallets can outrun a 2-minute poll, so prefer cold wallets here.
+# Esplora returns an address's 25 newest confirmed txs plus its mempool txs; a very busy
+# hot wallet can outrun the poll (every 4 hours on GitHub Actions), so prefer cold wallets here.
 
 addresses:
   # --- Canaries -------------------------------------------------------------------
@@ -46,10 +46,46 @@ addresses:
   # cold wallet, which moved 248,598 BTC into six fresh hidden-key P2WPKH addresses on
   # Dec 6, 2026 (14:19-17:30 UTC) and is now empty.
   - {address: 3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6, label: "Binance cold wallet 3M219K… (197,512 BTC on Dec 6)", group: custodian, min_btc: 1000}
-  - {address: 3LYJfcfHPXYJreMsASk2jkn69LWEYKzexb, label: "Binance cold wallet 3LYJfc… (68,200 BTC on Dec 6)", group: custodian, min_btc: 1000}
+  - {address: 3LYJfcfHPXYJreMsASk2jkn69LWEYKzexb, label: "Binance BTCB reserve 3LYJfc… (68,200 BTC on Dec 6)", group: custodian, min_btc: 1000}
   - {address: 1PJiGp2yDLvUgqeBsuZVCBADArNsk6XEiw, label: "Binance cold wallet 1PJiGp… (42,253 BTC on Dec 6)", group: custodian, min_btc: 1000}
   - {address: bc1q7t9fxfaakmtk8pj7tdxjvwsng6y9x76czuaf5h, label: "Binance cold wallet bc1q7t9f… (6,272 BTC on Dec 6)", group: custodian, min_btc: 1000}
 
+  # Other custodians from the top 40 of the Project Eleven Bitcoin Risq List (labels are the
+  # list's own; checked against DefiLlama's bitcoin-book where it lists them). Balances as of
+  # Dec 6, 2026.
+  - {address: bc1qgdjqv0av3q56jvd82tkdjpy7gdp9ut8tlqmgrpmv24sq90ecnvqqjwvw97, label: "Bitfinex cold wallet bc1qgdjq… (157,010 BTC)", group: custodian, min_btc: 1000}
+  - {address: bc1ql49ydapnjafl5t2cp9zqpjwe6pdgmxy98859v2, label: "Robinhood cold wallet bc1ql49y… (140,850 BTC)", group: custodian, min_btc: 1000}
+  - {address: bc1qjasf9z3h7w3jspkhtgatgpyvvzgpa2wwd2lr0eh5tx44reyn2k7sfc27a4, label: "Tether reserve bc1qjasf… (96,932 BTC)", group: custodian, min_btc: 1000}
+  - {address: 3MgEAFWu1HKSnZ5ZsC8qf61ZW18xrP5pgd, label: "OKX 3MgEAF… (54,305 BTC)", group: custodian, min_btc: 1000}
+  - {address: bc1qa2eu6p5rl9255e3xz7fcgm6snn4wl5kdfh7zpt05qp5fad9dmsys0qjg0e, label: "Bybit bc1qa2eu… (38,194 BTC)", group: custodian, min_btc: 1000}
+  - {address: bc1qx9t2l3pyny2spqpqlye8svce70nppwtaxwdrp4, label: "Binance Pool bc1qx9t2… (31,643 BTC)", group: custodian, min_btc: 1000}
+  # Not listed: Crypto.com's bc1qr4dl5wa7kl8yu792dceg9z5knl2gkn220lk7a9 (~115,000 txs, about
+  # 25 every 5 hours, too busy for the 25-transaction window).
+
   # --- Large exposed holders (trigger 2) ----------------------------------------------
-  # Add top entries from the Project Eleven Bitcoin Risq List here, e.g.:
-  # - {address: "...", label: "Risq List #1", group: exposed, min_btc: 10}
+  # Unlabelled entries from the top 40 of the Project Eleven Bitcoin Risq List
+  # (https://www.projecteleven.com/bitcoin-risq-list); "#n" is the rank in its snapshot. All
+  # have spent before, so their keys are exposed. Balances as of Dec 6, 2026. min_btc sits
+  # above each address's routine outflows over the last 30 days.
+  - {address: 1Ay8vMC7R1UbyCCZRVULMV7iQpHSAbguJP, label: "Risq #7, the Mr. 100 whale, 1Ay8vM… (86,964 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1q0ymzksy046tv4z88ts5nmu7s574umnwmdev3rt, label: "Risq #9 bc1q0ymz… (60,658 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1q0j55cut9nd2c88tnnsfultdx696c8lt6n4n0su, label: "Risq #14 bc1q0j55… (45,374 BTC)", group: exposed, min_btc: 1000}
+  - {address: 1EoGpcfUVYtLqptk2C8y31brTGfow3PJFM, label: "Risq #15 1EoGpc… (41,518 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1qy3uw2kk45uj9vsy52rjfhydm2tnd6hreu8vha3, label: "Risq #16 bc1qy3uw… (39,484 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1qws342rlkhszh58rtn35zrw7w076puz83gkcufy, label: "Risq #18 bc1qws34… (38,877 BTC)", group: exposed, min_btc: 2000}
+  - {address: 12ib7dApVFvg82TXKycWBNpN8kFyiAN1dr, label: "Risq #21 12ib7d… (31,000 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1qukw69mjxwp30adfqddv6gcyva26laxz562rhlk, label: "Risq #23 bc1qukw6… (30,467 BTC)", group: exposed, min_btc: 1000}
+  - {address: 39eYrpgAgDhp4tTjrSb1ppZ5kdAc1ikBYw, label: "Risq #24 39eYrp… (26,062 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1q6h2v33qt0jjvpr2hxxtwhtvdvtn086g0n2qu06, label: "Risq #26 bc1q6h2v… (25,203 BTC)", group: exposed, min_btc: 1000}
+  - {address: 15cHRgVrGKz7qp2JL2N5mkB2MCFGLcnHxv, label: "Risq #28 15cHRg… (24,167 BTC)", group: exposed, min_btc: 1000}
+  - {address: 17rm2dvb439dZqyMe2d4D6AQJSgg6yeNRn, label: "Risq #31 17rm2d… (20,008 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1q72nyp6mzxjxm02j7t85pg0pq24684zdj2wuweu, label: "Risq #33 bc1q72ny… (17,099 BTC)", group: exposed, min_btc: 1000}
+  - {address: 36X44rmLtk218sXACZ3gFpNMFENi6dQ2n3, label: "Risq #35 36X44r… (16,359 BTC)", group: exposed, min_btc: 1000}
+  - {address: 1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG, label: "Risq #36 1GR9qN… (15,746 BTC)", group: exposed, min_btc: 1000}
+  - {address: bc1qsg6x2cvm75xuddn5g0ss9zglaamgz90q8vcp8w, label: "Risq #37 bc1qsg6x… (15,602 BTC)", group: exposed, min_btc: 1000}
+  - {address: 1CNtkWbb4grh8xtb8mhoZ6armNE9PHgzA8, label: "Risq #38 1CNtkW… (14,001 BTC)", group: exposed, min_btc: 1000}
+  - {address: 35Uf66xQuAyha4HwACSLEWrjfANiQGvQub, label: "Risq #40 35Uf66… (14,591 BTC)", group: exposed, min_btc: 1000}
+  # Not listed: #11 bc1qwfkngwsl3n2yrnttsmv3q849arwjlxzay34v7e (now empty), #30
+  # bc1qx9n80t5q7tfmutzaj0ramzzzsvtveara68zntc (hot wallet, ~37,500 txs) and #32
+  # 3EMVdMehEq5SFipQ5UfbsfMsH223sSz9A9 (down to ~7,400 BTC, sends several times a week).
+  # Ranks 6, 12, 19, 22, 25, 29, 34 and 39 are long P2WSH addresses still to add.

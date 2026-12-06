@@ -212,7 +212,10 @@ class EthAccountWatcher:
             if not prev or nonce <= prev[0]:
                 continue
             drop = prev[1] - bal
-            severity = "warn" if drop >= a.get("min_eth", 100) else "info"
+            min_eth = a.get("min_eth", 100)
+            if a.get("busy") and drop < min_eth:
+                continue  # a busy wallet signs every day; only a large drop is news
+            severity = "warn" if drop >= min_eth else "info"
             url = f"https://etherscan.io/address/{a['address']}"
             self.dispatch.emit(Alert(
                 severity, "T2", f"{a.get('label', a['address'])}: sent {nonce - prev[0]} transaction(s)",
