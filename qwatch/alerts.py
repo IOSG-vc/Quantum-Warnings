@@ -61,6 +61,7 @@ class Alert:
     key: str  # dedupe key: the same key never alerts twice
     url: str | None = None
     ts: float = field(default_factory=time.time)
+    data: dict = field(default_factory=dict)  # structured facts for grouping; not stored or sent
 
 
 class Slack:
@@ -96,6 +97,10 @@ class Dispatcher:
         delivered = self._send(a)
         self.store.add_alert(a, delivered=delivered)
         return True
+
+    def fold(self, a: Alert) -> None:
+        """Mark an alert handled without posting it, because a summary covers it."""
+        self.store.mark_seen("alert", a.key)
 
     def _format(self, a: Alert) -> tuple[str, list[dict]]:
         head = f"{EMOJI.get(a.severity, '')} *{a.severity.upper()}* · {TRIGGERS.get(a.trigger, a.trigger)}"

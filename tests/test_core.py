@@ -230,3 +230,35 @@ def test_github_identity_token_refresh(tmp_path, monkeypatch):
     assert path.read_text() == "jwt-1" and calls[0].endswith("&audience=https://api.anthropic.com")
     assert not triage.refresh_github_identity_token()  # still fresh
     assert triage.refresh_github_identity_token(max_age_s=0) and path.read_text() == "jwt-2"
+
+
+def _p2pk_alert(txid, block, pattern="fresh", sats=5_000_000_000, severity="warn"):
+    from qwatch.alerts import Alert
+
+    data = {"kind": "p2pk", "txid": txid, "block": block, "sats": sats, "coins": 1, "satoshi": True,
+            "mined_lo": 30_000, "mined_hi": 30_000, "years": [2009], "pattern": pattern,
+            "other_inputs": True, "cluster": 3}
+    return Alert(severity, "T2", f"tx {txid}", "", "btc_blocks", f"p2pk:{txid}", data=data)
+
+
+def test_p2pk_warnings_from_one_run_become_one_summary(capsys):
+    from qwatch.alerts import Alert
+    from qwatch.btc import BtcBlockScanner
+
+    d = Dispatcher(Store(":memory:"), None, dry_run=True)
+    s = BtcBlockScanner({"btc": {}}, Store(":memory:"), None, d)
+    single = [_p2pk_alert("a" * 64, 100)]
+    assert s.group(single) == single  # one warning posts as it is
+
+    big = _p2pk_alert("f" * 64, 101, sats=2_000 * 10**8, severity="critical")
+    cluster = Alert("critical", "T2", "cluster", "", "btc_blocks", "p2pk-cluster:102", data={"kind": "p2pk-cluster"})
+    txs = [_p2pk_alert(f"{i:064x}", 100 + i, pattern="reused" if i == 0 else "fresh") for i in range(12)]
+    out = s.group(txs + [big, cluster])
+    assert out[0] is big  # a single large spend still posts on its own
+    [summary] = out[1:]
+    assert summary.severity == "critical"  # the cluster threshold was reached
+    assert summary.title == "12 Satoshi-era P2PK coins moved: 600.00 BTC in 12 transactions (blocks 100–111)"
+    assert "11 to fresh addresses" in summary.body and "1 to hidden-key addresses that had received before" in summary.body
+    assert "…and 2 more" in summary.body and "replay-btc 100 111" in summary.body
+    assert not d.emit(txs[3]) and not d.emit(cluster)  # folded alerts never post later
+    assert d.emit(summary) and "CRITICAL" in capsys.readouterr().out
