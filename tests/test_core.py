@@ -176,3 +176,30 @@ def test_dust_receipts_do_not_count_as_reuse():
 
     [d] = classify_dests(FakeEsplora(), [("p2wsh", 5_000_000_000, script, None)])
     assert d.exposure == "hidden-fresh"
+
+
+def test_tick_runs_watchers_when_due():
+    from types import SimpleNamespace
+
+    from qwatch.runner import is_due
+
+    s = Store(":memory:")
+    now = 1_000_000.0
+    blocks = SimpleNamespace(name="btc_blocks", interval=60)
+    accounts = SimpleNamespace(name="x_accounts", interval=600)
+    search = SimpleNamespace(name="x_search", interval=7200)
+    assert is_due(s, search, now)  # never run
+    for w in (blocks, accounts, search):
+        s.set(f"tick.last:{w.name}", now - 570)  # last run 9.5 minutes ago (cron started late)
+    assert is_due(s, blocks, now)
+    assert is_due(s, accounts, now)  # within the grace period: still polled every 10-minute run
+    assert not is_due(s, search, now)
+
+
+def test_store_close_folds_wal_into_db(tmp_path):
+    path = tmp_path / "q.db"
+    s = Store(str(path))
+    s.set("k", 1)
+    s.close()
+    assert not (tmp_path / "q.db-wal").exists() or (tmp_path / "q.db-wal").stat().st_size == 0
+    assert Store(str(path)).get("k") == 1

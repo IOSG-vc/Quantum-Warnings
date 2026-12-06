@@ -199,7 +199,7 @@ class BtcBlockScanner:
     def __init__(self, cfg: dict, store, esplora: Esplora, dispatcher):
         b = cfg["btc"]
         self.interval = b.get("block_poll_seconds", 60)
-        self.max_catchup = b.get("max_catchup_blocks", 12)
+        self.max_catchup = b.get("max_catchup_blocks", 72)
         p = b.get("p2pk", {})
         self.min_sats = int(p.get("min_btc", 1) * 1e8)
         self.warn_sats = int(p.get("warn_btc", 50) * 1e8)
@@ -228,6 +228,8 @@ class BtcBlockScanner:
             log.warning("btc: %d blocks behind, skipping to %d", start - last - 1, start)
         for h in range(start, tip + 1):
             self.process(h)
+            if h < tip:
+                time.sleep(0.5)  # catching up: don't burst raw-block downloads at the public API
 
     def process(self, height: int, depth: int = 0) -> None:
         block_hash = self.esplora.block_hash(height)

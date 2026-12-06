@@ -15,13 +15,30 @@ Watches for the six monitoring triggers in the Dec 3, 2026 memo, *NSA/CISA Quant
 | **T1** Algorithm named, runtime or PoC | CISA advisories, NIST, Google Security, IACR ePrint, arXiv cs.CR, Cloudflare, Valsorda; X accounts (NSA, CISA, NIST, AI labs, Drake, Valsorda and others) | Keyword filter, then Claude classifies. Preprints and expert posts cap at warn; primary sources can reach critical |
 | **T2** Dormant or exposed coins moving | Every Bitcoin block (raw block, parsed locally) | Any spend of a **P2PK** output (public key on-chain since it was mined). Satoshi-era coins (height ≤ 120,000) alert as warn; ≥1,000 BTC, or ≥10 separate P2PK-spending transactions within 6 blocks, as critical. Each alert says whether the coins went to fresh hidden-key outputs (fits an owner migrating) or to exposed ones |
 | | Watched Ethereum accounts | Nonce rises on an exposed-key account (you add the list) |
-| **T3** Custodian leaving exposed addresses | `watch/btc_addresses.yaml`, polled every 2 min including the mempool | Outflows, with each destination classified as fresh and hidden, reused, or exposed (P2TR/P2PK, or an address that has spent before) |
+| **T3** Custodian leaving exposed addresses | `watch/btc_addresses.yaml`, polled on every run (every 2 min on your own machine), including the mempool | Outflows, with each destination classified as fresh and hidden, reused, or exposed (P2TR/P2PK, or an address that has spent before) |
 | **T4** Key rotation or incident | USDC and USDT contracts, plus multisigs you add | Ownership, proxy admin or upgrade, minter, pause and multisig signer or threshold events; USDT `owner()` is polled because it emits no event; large mints. Plus incident keywords in text sources |
 | **T5** Bitcoin governance | GitHub `bitcoin/bips` and `bitcoin/bitcoin`, Delving Bitcoin, Optech, Core releases, block headers | A BIP-360 or BIP-361 **status change** is critical. **Miners signalling** a soft fork (version bits 0-12 in ≥10% / ≥50% of the last 144 blocks) is warn / critical. New P2MR or PQ pull requests are triaged |
 | **T6** Ethereum PQ timelines | EF blog, ethresear.ch, `ethereum/EIPs`, `ethereum/pm`, @ethereum on X | Keyword filter, then Claude classifies |
 | **Canaries** | Genesis address; 2015 puzzle keys #140-#160 | Their public keys have been exposed for years. A spend means the owner is back or the key was broken. Puzzle #150 and above are critical |
 
-## Setup
+## Setup on GitHub Actions (no server)
+
+`.github/workflows/qwatch.yml` runs `qwatch tick` every 4 hours (00:17, 04:17, 08:17 ... UTC). Each run catches up on everything since the last one, posts alerts and sends the digest on the 08:17 run. To poll more often, change the `cron` line in the workflow and the X intervals in `config.yaml`. State is carried between runs in the Actions cache.
+
+1. Add the keys as repository secrets: **Settings > Secrets and variables > Actions > New repository secret**, or from your own terminal with `gh secret set NAME -R IOSG-vc/Quantum-Warnings` (it prompts for the value, so the key never lands in your shell history).
+
+   | Secret | |
+   |---|---|
+   | `SLACK_WEBHOOK_URL` | Required. Slack incoming webhook for the alerts channel. Runs fail until it is set, so alerts never go to the log instead |
+   | `SORSA_API_KEY` | X monitoring. Without it the X watchers are off |
+   | `ANTHROPIC_API_KEY` | Optional: Claude triage. Create one in the Claude Console under API keys |
+   | `ETH_RPC_URL` | Optional: your own Ethereum RPC (default: public node) |
+
+   GitHub API calls use the workflow's own token; nothing to add.
+2. **Actions > qwatch > Run workflow**, command `check`: tests every source and posts a test message to Slack.
+3. From then on it runs by itself. The first run records what already exists and alerts only on what comes after.
+
+## Setup on your own machine
 
 ```bash
 uv venv .venv && uv pip install --python .venv/bin/python -e '.[dev]'
@@ -30,14 +47,13 @@ ant auth login           # or set ANTHROPIC_API_KEY in .env (optional: Claude tr
 .venv/bin/python -m qwatch check     # tests every source, Slack, Sorsa handles and budget
 ```
 
-Without Claude credentials, text items are routed by keyword rules. Alerts still flow, but the digest gets noisier (arXiv and ePrint alone add about 25 keyword matches a day).
-
 ## Run
 
 ```bash
 .venv/bin/python -m qwatch run                 # all watchers, forever
 .venv/bin/python -m qwatch once [watcher]      # one poll; watcher names: btc_blocks, btc_addresses,
                                                #   eth_contracts, eth_accounts, feeds, github, x_accounts, x_search
+.venv/bin/python -m qwatch tick                # poll only the watchers that are due (what Actions runs)
 .venv/bin/python -m qwatch digest              # send the digest now
 .venv/bin/python -m qwatch replay-btc 978520 978530   # scan past blocks for P2PK spends (prints only)
 --dry-run                                      # print alerts instead of posting
@@ -56,8 +72,9 @@ To keep it running on a Mac, use a `launchd` agent or `tmux`. On a small Linux V
 
 ## Costs
 
-- **Sorsa:** 2 account searches every 10 min plus 3 keyword searches every 2 h comes to about 9,700 requests a month (Starter plan: 10,000). `check` prints the estimate after you edit the config.
+- **Sorsa:** 2 account searches plus 3 keyword searches every 4 hours comes to about 900 requests a month (more when a busy stretch needs extra pages). Accounts every 10 min and searches every 2 h would be about 9,700 (Starter plan: 10,000). `check` prints the estimate after you edit the config.
 - **Claude:** one call per keyword-matched item (Claude Opus 5.5, low effort, about 2,500 input tokens). Roughly $0.01–0.03 per item, and typically 20–60 items a day. The call uses server-side refusal fallbacks, so a declined classification is retried on another model.
+- **GitHub Actions:** free while the repo is public. In a private repo, 6 runs a day of 1–3 minutes each is about 400 minutes a month, within the organization's included minutes.
 - **mempool.space, the public Ethereum RPC, GitHub:** free, within their rate limits. Set `GITHUB_TOKEN` and `ETH_RPC_URL` (for example Alchemy) for headroom.
 
 ## Known limits
@@ -68,6 +85,8 @@ To keep it running on a Mac, use a `launchd` agent or `tmux`. On a small Linux V
 - **One alert per transaction.** A wave like Dec 3 (one 50 BTC coin per transaction) produces one warn post per coin. If that proves too noisy, lower `btc.p2pk.satoshi_era_max_height` (coins older than it always alert as warn) or raise `warn_btc`.
 - **Public APIs rate-limit bursts.** `replay-btc` over many blocks can get your IP throttled by mempool.space; the client then fails over to blockstream.info. Normal operation fetches one block about every 10 minutes.
 - **NSA and CISA news have no machine-readable feed** (their sites refuse automated clients). They are covered through @NSACyber and @CISAgov on X, plus the CISA advisories feed.
+- **On the 4-hour schedule, an alert can arrive up to about 4 hours after the event**, including for watched addresses (polled every 2 minutes when run on your own machine). GitHub can start scheduled runs late, or skip them when it is busy; the next run catches up on missed blocks (up to 72) and items. A watched address with more than about 25 transactions in one gap can have some missed.
+- **Public repo on Actions:** run logs are public and include alert titles, and GitHub turns off scheduled workflows after 60 days without a commit. A private repo avoids both.
 - **X latency is the poll interval** (10 minutes by default); polling more often costs more Sorsa requests.
 - **Untrusted text.** Feed and X text is untrusted input. It is escaped before reaching Slack (a post cannot trigger `@channel`), Claude is told to classify and not obey it, and each source's `max_severity` limits how high its items can rank.
 

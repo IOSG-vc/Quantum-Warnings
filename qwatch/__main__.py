@@ -1,7 +1,9 @@
 """qwatch command line.
 
   python -m qwatch run            run all watchers forever (default)
-  python -m qwatch once [name]    poll each watcher (or one) once, e.g. from cron
+  python -m qwatch once [name]    poll each watcher (or one) once, ignoring intervals
+  python -m qwatch tick           poll the watchers that are due and send the digest if due
+                                  (for cron or GitHub Actions; run it every 10 minutes)
   python -m qwatch check          test config, data sources and Slack
   python -m qwatch digest         send the daily digest now
   python -m qwatch replay-btc FROM [TO]   scan past blocks for P2PK spends, print only
@@ -20,7 +22,7 @@ from .config import load_config
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="qwatch")
     ap.add_argument("command", nargs="?", default="run",
-                    choices=["run", "once", "check", "digest", "replay-btc"])
+                    choices=["run", "once", "tick", "check", "digest", "replay-btc"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--dry-run", action="store_true", help="print alerts instead of posting to Slack")
@@ -41,12 +43,17 @@ def main(argv: list[str] | None = None) -> int:
             app.run_forever()
         except KeyboardInterrupt:
             return 0
-    elif a.command == "once":
-        app.once(a.args[0] if a.args else None)
-    elif a.command == "digest":
-        app.dispatch.send_digest(extra_lines=app.digest_extra())
-    elif a.command == "check":
-        return check(app)
+    try:
+        if a.command == "once":
+            app.once(a.args[0] if a.args else None)
+        elif a.command == "tick":
+            app.tick()
+        elif a.command == "digest":
+            app.dispatch.send_digest(extra_lines=app.digest_extra())
+        elif a.command == "check":
+            return check(app)
+    finally:
+        app.store.close()  # fold the WAL into the database file, so it can be cached and restored as one file
     return 0
 
 

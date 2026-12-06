@@ -32,6 +32,10 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
 
+    def close(self) -> None:
+        self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.db.close()
+
     # key/value
     def get(self, key: str, default=None):
         row = self.db.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()

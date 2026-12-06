@@ -19,6 +19,14 @@ from .x_sorsa import Sorsa, XWatcher, account_queries, monthly_requests, tracked
 
 log = logging.getLogger(__name__)
 
+# Scheduled runs (cron, GitHub Actions) start a few seconds to minutes late. A watcher counts as due this
+# much early, so a 10-minute schedule still polls a 10-minute watcher on every run instead of every other.
+TICK_GRACE_S = 120
+
+
+def is_due(store, watcher, now: float) -> bool:
+    return now - store.get(f"tick.last:{watcher.name}", 0) >= watcher.interval - TICK_GRACE_S
+
 
 class App:
     def __init__(self, cfg: dict, dry_run: bool = False):
@@ -62,11 +70,12 @@ class App:
         x = c.get("x", {})
         if self.sorsa:
             official = set(x.get("official_accounts") or [])
+            pages = x.get("max_pages", 5)
             ws.append(XWatcher("x_accounts", account_queries(tracked_accounts(x)), x.get("accounts_poll_minutes", 6) * 60,
-                               self.sorsa, s, self.pipeline, official, require_keywords=True))
+                               self.sorsa, s, self.pipeline, official, require_keywords=True, max_pages=pages))
             if x.get("searches"):
                 ws.append(XWatcher("x_search", x["searches"], x.get("search_poll_minutes", 60) * 60,
-                                   self.sorsa, s, self.pipeline, official, require_keywords=False))
+                                   self.sorsa, s, self.pipeline, official, require_keywords=False, max_pages=pages))
             log.info("X via Sorsa: about %s requests/month at current intervals", f"{monthly_requests(c):,}")
         else:
             log.warning("SORSA_API_KEY is not set: X watchers disabled")
@@ -90,6 +99,17 @@ class App:
                 continue
             log.info("polling %s", w.name)
             self.run_watcher(w)
+
+    def tick(self) -> None:
+        """Poll the watchers whose interval has passed, then send the digest if it is due. For schedulers
+        that start a fresh process each time (cron, GitHub Actions): run times are kept in the store."""
+        now = time.time()
+        for w in self.watchers:
+            if is_due(self.store, w, now):
+                log.info("polling %s", w.name)
+                self.run_watcher(w)
+                self.store.set(f"tick.last:{w.name}", now)
+        self.maybe_digest()
 
     def digest_extra(self) -> list[str]:
         lines = []

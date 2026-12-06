@@ -30,6 +30,8 @@ class GithubWatcher:
         self.searches = g.get("searches") or []
         token = cfg["_secrets"].get("github_token")
         self.headers = {"Accept": "application/vnd.github+json"}
+        # Search allows 10 requests a minute without a token and 30 with one.
+        self.search_pause = 2.5 if token else 7
         if token:
             self.headers["Authorization"] = f"Bearer {token}"
         self.store = store
@@ -42,7 +44,7 @@ class GithubWatcher:
             self._bip_file(path)
         for q in self.searches:
             self._search(q)
-            time.sleep(7)  # unauthenticated search allows 10 requests a minute
+            time.sleep(self.search_pause)
 
     def _bip_file(self, path: str) -> None:
         commits = self.http.get_json(f"{API}/repos/bitcoin/bips/commits",

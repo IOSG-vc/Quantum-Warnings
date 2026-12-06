@@ -1,0 +1,71 @@
+# Runs qwatch every 4 hours. Each run polls the watchers that are due, posts alerts to Slack and
+# sends the daily digest on the 08:17 UTC run. State (cursors, seen items, alert log) lives in data/ and is
+# carried from run to run in the Actions cache.
+#
+# Secrets (Settings > Secrets and variables > Actions): SLACK_WEBHOOK_URL (required), SORSA_API_KEY,
+# ANTHROPIC_API_KEY, ETH_RPC_URL. GitHub API calls use the workflow's own token.
+
+name: qwatch
+
+on:
+  schedule:
+    - cron: "17 */4 * * *"  # 00:17, 04:17, 08:17 ... UTC; off the busy top of the hour. Every 10 minutes: "3-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "tick polls as usual; check tests every source and posts a Slack test message; digest sends the digest now"
+        type: choice
+        options: [tick, check, digest]
+        default: tick
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qwatch  # one run at a time, so runs never overwrite each other's state
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # a run catches up on about 24 blocks and 4 hours of feeds and posts
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-python: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install
+        run: uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python .
+
+      - name: Restore state
+        uses: actions/cache/restore@v6
+        with:
+          path: data
+          key: qwatch-state-${{ github.run_id }}
+          restore-keys: qwatch-state-
+
+      - name: Run
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SORSA_API_KEY: ${{ secrets.SORSA_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ETH_RPC_URL: ${{ secrets.ETH_RPC_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          COMMAND: ${{ inputs.command || 'tick' }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::error::Add the SLACK_WEBHOOK_URL secret (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          .venv/bin/python -m qwatch "$COMMAND"
+
+      - name: Save state
+        if: always() && hashFiles('data/qwatch.db') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: data
+          key: qwatch-state-${{ github.run_id }}-${{ github.run_attempt }}

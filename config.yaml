@@ -27,7 +27,9 @@ btc:
   # Esplora APIs, tried in order; on rate limits or outages the next one takes over.
   api_bases: [https://mempool.space/api, https://blockstream.info/api]
   block_poll_seconds: 60
-  max_catchup_blocks: 12
+  # Blocks scanned per poll when behind. 72 (about 12 hours) covers the 4-hour Actions
+  # schedule plus a skipped run; older blocks are skipped with a warning.
+  max_catchup_blocks: 72
 
   # Trigger 2: spends of P2PK outputs (public key on-chain since funding).
   p2pk:
@@ -98,12 +100,13 @@ github:
 
 # --- X via Sorsa (needs SORSA_API_KEY) ------------------------------------------
 # Accounts are packed into a few "from:a OR from:b" searches (one request each per
-# poll). The 23 handles below fit in 2 searches; at these intervals the monitor uses
-# ~9,700 requests/month, within the Starter plan (10,000). Halving
-# accounts_poll_minutes doubles the account share. `python -m qwatch check` prints the estimate.
+# poll). The 23 handles below fit in 2 searches. Every 240 minutes (the GitHub Actions
+# schedule) that is ~900 requests/month; accounts every 10 and searches every 120 come
+# to ~9,700, within the Starter plan (10,000). `python -m qwatch check` prints the estimate.
 x:
-  accounts_poll_minutes: 10
-  search_poll_minutes: 120
+  accounts_poll_minutes: 240
+  search_poll_minutes: 240
+  max_pages: 5          # pages fetched per search when every post on a page is new
   # Posts from these can reach critical (primary sources). Everyone else caps at warn.
   official_accounts: [NSACyber, CISAgov, NIST, AnthropicAI, OpenAI, GoogleDeepMind, binance, coinbase, Tether_to, circle, ethereum, solana]
   # Experts and analysts; their posts pass through the keyword filter first.
