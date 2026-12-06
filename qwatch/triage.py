@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import time
 
 import anthropic
+import httpx
 
 log = logging.getLogger(__name__)
 
@@ -54,9 +57,40 @@ SCHEMA = {
 
 MAX_EXCERPT = 6000
 
+# Workload Identity Federation on GitHub Actions: the SDK exchanges the JWT in
+# ANTHROPIC_IDENTITY_TOKEN_FILE for a short-lived Anthropic token, re-reading the file
+# at each exchange. GitHub's JWTs expire about 5 minutes after issue, and a run can
+# reach its first Claude call later than that, so the file is refreshed before calls.
+GITHUB_JWT_MAX_AGE_S = 180
+
+
+def refresh_github_identity_token(max_age_s: float = GITHUB_JWT_MAX_AGE_S) -> bool:
+    """On GitHub Actions with federation set up, write a fresh GitHub OIDC token to
+    ANTHROPIC_IDENTITY_TOKEN_FILE when the file is missing or older than max_age_s.
+    Returns True if it wrote one. Does nothing elsewhere."""
+    url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+    bearer = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    path = os.environ.get("ANTHROPIC_IDENTITY_TOKEN_FILE")
+    if not (url and bearer and path and os.environ.get("ANTHROPIC_FEDERATION_RULE_ID")):
+        return False
+    try:
+        if time.time() - os.path.getmtime(path) < max_age_s:
+            return False
+    except OSError:
+        pass  # no file yet
+    r = httpx.get(f"{url}&audience=https://api.anthropic.com",
+                  headers={"Authorization": f"Bearer {bearer}"}, timeout=20)
+    r.raise_for_status()
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as f:
+        f.write(r.json()["value"])
+    os.replace(tmp, path)
+    return True
+
 
 class Triager:
     def __init__(self, model: str = "claude-opus-5-5", effort: str = "low", dispatcher=None):
+        refresh_github_identity_token()
         self.client = anthropic.Anthropic()
         self.model = model
         self.effort = effort
@@ -82,6 +116,10 @@ class Triager:
             f"Text{excerpt_note}:\n{text}\n"
             "</item>"
         )
+        try:
+            refresh_github_identity_token()
+        except Exception as e:  # the current token may still be valid: try the call anyway
+            log.warning("triage: could not refresh the GitHub identity token (%s)", e)
         try:
             return self._call(content)
         except anthropic.BadRequestError as e:

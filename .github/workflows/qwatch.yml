@@ -3,7 +3,10 @@
 # carried from run to run in the Actions cache.
 #
 # Secrets (Settings > Secrets and variables > Actions): SLACK_WEBHOOK_URL (required), SORSA_API_KEY,
-# ANTHROPIC_API_KEY, ETH_RPC_URL. GitHub API calls use the workflow's own token.
+# ETH_RPC_URL. GitHub API calls use the workflow's own token.
+# Claude triage (optional) needs no secret: set the Workload Identity Federation IDs from the Claude
+# Console as repository variables (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID,
+# ANTHROPIC_SERVICE_ACCOUNT_ID, ANTHROPIC_WORKSPACE_ID). An ANTHROPIC_API_KEY secret also works.
 
 name: qwatch
 
@@ -20,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write  # lets the run prove to Anthropic that it is this repo's main branch (no API key stored)
 
 concurrency:
   group: qwatch  # one run at a time, so runs never overwrite each other's state
@@ -53,6 +57,11 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           SORSA_API_KEY: ${{ secrets.SORSA_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/github-oidc.jwt  # qwatch keeps it fresh
           ETH_RPC_URL: ${{ secrets.ETH_RPC_URL }}
           GITHUB_TOKEN: ${{ github.token }}
           COMMAND: ${{ inputs.command || 'tick' }}
@@ -61,6 +70,13 @@ jobs:
             echo "::error::Add the SLACK_WEBHOOK_URL secret (Settings > Secrets and variables > Actions)"
             exit 1
           fi
+          # A secret or variable that isn't set arrives as an empty string: drop those, so an unused
+          # credential can't shadow the one that is set.
+          for v in SORSA_API_KEY ANTHROPIC_API_KEY ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_ORGANIZATION_ID \
+                   ANTHROPIC_SERVICE_ACCOUNT_ID ANTHROPIC_WORKSPACE_ID ETH_RPC_URL; do
+            [ -n "${!v}" ] || unset "$v"
+          done
+          [ -n "${ANTHROPIC_FEDERATION_RULE_ID:-}" ] || unset ANTHROPIC_IDENTITY_TOKEN_FILE
           .venv/bin/python -m qwatch "$COMMAND"
 
       - name: Save state

@@ -41,10 +41,12 @@ class App:
                                    dry_run=dry_run)
         triager = None
         tcfg = cfg.get("triage", {})
+        federation = all(os.environ.get(k) for k in ("ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID")) \
+            and any(os.environ.get(k) for k in ("ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_IDENTITY_TOKEN"))
         has_creds = any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")) \
-            or Path.home().joinpath(".config", "anthropic").is_dir()
+            or federation or Path.home().joinpath(".config", "anthropic").is_dir()
         if tcfg.get("enabled", True) and not has_creds:
-            log.warning("No Claude credentials found (ANTHROPIC_API_KEY or `ant auth login`): keyword rules only")
+            log.warning("No Claude credentials found (ANTHROPIC_API_KEY, `ant auth login` or federation): keyword rules only")
         elif tcfg.get("enabled", True):
             try:
                 from .triage import Triager
