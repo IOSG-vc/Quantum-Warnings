@@ -105,7 +105,7 @@ github:
 
 # --- X via Sorsa (needs SORSA_API_KEY) ------------------------------------------
 # Sorsa charges one request per call, whatever it returns. Accounts are packed into
-# "from:a OR from:b" searches of up to 400 characters: the 21 handles below fit in ONE,
+# "from:a OR from:b" searches of up to 400 characters: the 22 handles below fit in ONE (390),
 # so keep additions short or they spill into a second search (a second request per run).
 # Accounts every 240 minutes (each Actions run) plus the 3 X-wide searches once a day
 # is ~270 requests/month (Starter plan: 10,000); a busy stretch adds an extra page now
@@ -115,11 +115,12 @@ x:
   search_poll_minutes: 1440   # X-wide searches once a day
   max_pages: 5          # pages fetched per search when every post on a page is new
   # Posts from these can reach critical (primary sources). Everyone else caps at warn.
-  official_accounts: [NSACyber, CISAgov, NIST, AnthropicAI, OpenAI, GoogleDeepMind, binance, coinbase, circle, ethereum, solana]
+  official_accounts: [NSACyber, CISAgov, NIST, AnthropicAI, OpenAI, GoogleDeepMind, binance, coinbase, tether, circle, ethereum, solana]
   # Experts and analysts; their posts pass through the keyword filter first.
   accounts: [drakefjustin, VitalikButerin, adam3us, lopp, FiloSottile, matthew_d_green, eastdakota, AndrewCurran_, cz_binance, glassnode]
-  # Removed: Tether_to and aeyakovenko, which no longer resolve. Anatoly Yakovenko is probably @toly
-  # (fits in the one search); Tether's current handle is linked from tether.io. Add once `check` confirms them.
+  # Tether is @tether now (Tether_to no longer resolves; tether.io links x.com/tether).
+  # Anatoly Yakovenko (was aeyakovenko, probably @toly now) is left out: with him the search is
+  # 403 characters and splits in two, a second request every run (~180 more a month).
   # Whole-X searches (each costs one request per poll).
   searches:
     - "secp256k1 (broken OR attack OR weakened OR ECDLP) min_faves:20"
