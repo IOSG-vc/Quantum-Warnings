@@ -8,38 +8,42 @@
 # balance fell by at least min_eth since the last poll, otherwise info (daily digest).
 # busy: true -> the account signs routinely, so alert only when the balance fell by min_eth.
 #
+# Thresholds come from each account's sends over the 30 days to Dec 7, 2026 (Blockscout):
+# min_eth is 1.5x the largest amount sent in one 4-hour window, at least 1,000 ETH (20,000 for busy accounts),
+# so routine transfers stay quiet. Accounts with 5+ sends in 30 days are busy.
+#
 # This repo is public: never list fund or portfolio-company addresses here.
 
 accounts:
-  # EOAs still holding 90,000 ETH or more on Dec 6, 2026 that rarely sign (nonce in the comment).
-  - {address: "0x40b38765696e3d5d8d9d834d8aad4bb6e418e489", label: "Risq ETH #5 0x40b387… (1,220,495 ETH)", min_eth: 1000}  # nonce 97
-  - {address: "0x0e58e8993100f1cbe45376c410f97f4893d9bfcd", label: "Risq ETH #7 0x0e58e8… (1,031,873 ETH)", min_eth: 1000}  # nonce 273
-  - {address: "0x47ac0fb4f2d84898e4d9e7b4dab3c24507a6d503", label: "Risq ETH #13 0x47ac0f… (454,999 ETH)", min_eth: 1000}  # nonce 102
-  - {address: "0xe92d1a43df510f82c66382592a047d288f85226f", label: "Risq ETH #14 0xe92d1a… (450,118 ETH)", min_eth: 1000}  # nonce 1
-  - {address: "0x9f1799fb47b1514f453bcebbc37ecfe883756e83", label: "Risq ETH #20 0x9f1799… (292,809 ETH)", min_eth: 1000}  # nonce 3
-  - {address: "0x1d48963dd8fada6ab5c2c7b92eba81ecc5030270", label: "Risq ETH #21 0x1d4896… (328,793 ETH)", min_eth: 1000}  # nonce 59
-  - {address: "0x8103683202aa8da10536036edef04cdd865c225e", label: "Risq ETH #25 0x810368… (275,000 ETH)", min_eth: 1000}  # nonce 1
-  - {address: "0x5b5b69f4e0add2df5d2176d7dbd20b4897bc7ec4", label: "Risq ETH #36 0x5b5b69… (169,032 ETH)", min_eth: 1000}  # nonce 10
-  - {address: "0x2f2d854c1d6d5bb8936bb85bc07c28ebb42c9b10", label: "Risq ETH #37 0x2f2d85… (168,635 ETH)", min_eth: 1000}  # nonce 7
-  - {address: "0xb61a16bda6d61d9b8ad493bf05962c5b98d1712f", label: "Risq ETH #42 0xb61a16… (149,350 ETH)", min_eth: 1000}  # nonce 21
-  - {address: "0x8d05d9924fe935bd533a844271a1b2078eae6fcf", label: "Risq ETH #45 0x8d05d9… (142,675 ETH)", min_eth: 1000}  # nonce 7
-  - {address: "0xafa2a89cb43619677d9c72e81f6d4c8a730a1022", label: "Risq ETH #54 0xafa2a8… (122,142 ETH)", min_eth: 1000}  # nonce 5
-  - {address: "0x7bbfaa2f8b2d2a613b4439be3428dfbf0f405390", label: "Risq ETH #55 0x7bbfaa… (121,625 ETH)", min_eth: 1000}  # nonce 24
-  - {address: "0xa1a45e91164cdab8fa596809a9b24f8d4fdbe0f3", label: "Risq ETH #57 0xa1a45e… (115,999 ETH)", min_eth: 1000}  # nonce 105
-  - {address: "0x0100dc5672f702e705fc693218a3ad38fed6553d", label: "Risq ETH #67 0x0100dc… (105,553 ETH)", min_eth: 1000}  # nonce 4
-  - {address: "0x77439637cac35bedd63fc9e769d7819ca1d24a48", label: "Risq ETH #69 0x774396… (104,500 ETH)", min_eth: 1000}  # nonce 1
-  - {address: "0x999e77c988c4c1451d3b1c104a6cca7813a9946e", label: "Risq ETH #70 0x999e77… (102,325 ETH)", min_eth: 1000}  # nonce 89
-  - {address: "0x4eac9ce57af61a6fb1f61f0bf1d8586412be30bc", label: "Risq ETH #71 0x4eac9c… (102,003 ETH)", min_eth: 1000}  # nonce 7
-  - {address: "0xd8d98ee915a5a4f52c40d97fcd8ffadea1ee8604", label: "Risq ETH #74 0xd8d98e… (100,000 ETH)", min_eth: 1000}  # nonce 2
-  - {address: "0xff96ca435ab1e7a1cc47e99cad48dfa2d1831f80", label: "Risq ETH #77 0xff96ca… (93,695 ETH)", min_eth: 1000}  # nonce 1
-  - {address: "0x69e449cdbcb7dd89b1a236f0c815a3301c227e93", label: "Risq ETH #78 0x69e449… (93,297 ETH)", min_eth: 1000}  # nonce 2
+  # Quiet: rarely send ETH, so any signature reaches the digest and a real outflow warns.
+  - {address: "0xbe0eb53f46cd790cd13851d5eff43d12404d33e8", label: "Risq ETH #4 0xbe0eb5… (1,996,008 ETH)", min_eth: 1000}  # last send ~2 years ago
+  - {address: "0x40b38765696e3d5d8d9d834d8aad4bb6e418e489", label: "Risq ETH #5 0x40b387… (1,220,495 ETH)", min_eth: 1000}  # last send 230 days ago
+  - {address: "0xe92d1a43df510f82c66382592a047d288f85226f", label: "Risq ETH #14 0xe92d1a… (450,118 ETH)", min_eth: 1000}  # last send ~8 years ago
+  - {address: "0x9f1799fb47b1514f453bcebbc37ecfe883756e83", label: "Risq ETH #20 0x9f1799… (292,809 ETH)", min_eth: 1000}  # last send 34 days ago
+  - {address: "0x1d48963dd8fada6ab5c2c7b92eba81ecc5030270", label: "Risq ETH #21 0x1d4896… (328,793 ETH)", min_eth: 1000}  # 16 sends in 90 days, none in the last 37
+  - {address: "0x8103683202aa8da10536036edef04cdd865c225e", label: "Risq ETH #25 0x810368… (275,000 ETH)", min_eth: 1000}  # last send ~8 years ago
+  - {address: "0x5b5b69f4e0add2df5d2176d7dbd20b4897bc7ec4", label: "Risq ETH #36 0x5b5b69… (169,032 ETH)", min_eth: 1000}  # last send ~10 years ago
+  - {address: "0x2f2d854c1d6d5bb8936bb85bc07c28ebb42c9b10", label: "Risq ETH #37 0x2f2d85… (168,635 ETH)", min_eth: 1000}  # last send 292 days ago
+  - {address: "0xb61a16bda6d61d9b8ad493bf05962c5b98d1712f", label: "Risq ETH #42 0xb61a16… (149,350 ETH)", min_eth: 15000}  # sent 10,000 ETH 16 days ago
+  - {address: "0x8d05d9924fe935bd533a844271a1b2078eae6fcf", label: "Risq ETH #45 0x8d05d9… (142,675 ETH)", min_eth: 90000}  # sent 60,000 + 20,659 ETH in the last 30 days
+  - {address: "0xafa2a89cb43619677d9c72e81f6d4c8a730a1022", label: "Risq ETH #54 0xafa2a8… (122,142 ETH)", min_eth: 1000}  # last send 63 days ago
+  - {address: "0x7bbfaa2f8b2d2a613b4439be3428dfbf0f405390", label: "Risq ETH #55 0x7bbfaa… (121,625 ETH)", min_eth: 1000}  # last send 187 days ago
+  - {address: "0xa1a45e91164cdab8fa596809a9b24f8d4fdbe0f3", label: "Risq ETH #57 0xa1a45e… (115,999 ETH)", min_eth: 1000}  # last send 242 days ago
+  - {address: "0x0100dc5672f702e705fc693218a3ad38fed6553d", label: "Risq ETH #67 0x0100dc… (105,553 ETH)", min_eth: 1000}  # one contract call 5 days ago, no ETH sent
+  - {address: "0x77439637cac35bedd63fc9e769d7819ca1d24a48", label: "Risq ETH #69 0x774396… (104,500 ETH)", min_eth: 1000}  # last send 360 days ago
+  - {address: "0x999e77c988c4c1451d3b1c104a6cca7813a9946e", label: "Risq ETH #70 0x999e77… (102,325 ETH)", min_eth: 1000}  # last send 479 days ago
+  - {address: "0x4eac9ce57af61a6fb1f61f0bf1d8586412be30bc", label: "Risq ETH #71 0x4eac9c… (102,003 ETH)", min_eth: 1000}  # last send ~7 years ago
+  - {address: "0xd8d98ee915a5a4f52c40d97fcd8ffadea1ee8604", label: "Risq ETH #74 0xd8d98e… (100,000 ETH)", min_eth: 1000}  # last send ~4 years ago
+  - {address: "0xff96ca435ab1e7a1cc47e99cad48dfa2d1831f80", label: "Risq ETH #77 0xff96ca… (93,695 ETH)", min_eth: 1000}  # last send 60 days ago
+  - {address: "0x69e449cdbcb7dd89b1a236f0c815a3301c227e93", label: "Risq ETH #78 0x69e449… (93,297 ETH)", min_eth: 60000}  # sent 40,000 ETH 16 days ago
 
-  # Busy wallets (nonce in the thousands): only a large drop between polls alerts.
-  - {address: "0xbe0eb53f46cd790cd13851d5eff43d12404d33e8", label: "Risq ETH #4 0xbe0eb5… (1,996,008 ETH)", min_eth: 20000, busy: true}  # nonce 1076
-  - {address: "0x742d35cc6634c0532925a3b844bc454e4438f44e", label: "Risq ETH #11 0x742d35… (739,714 ETH)", min_eth: 20000, busy: true}  # nonce 3110
-  - {address: "0x5a52e96bacdabb82fd05763e25335261b270efcb", label: "Risq ETH #15 0x5a52e9… (375,088 ETH)", min_eth: 20000, busy: true}  # nonce 6716
-  - {address: "0xa023f08c70a23abc7edfc5b6b5e171d78dfc947e", label: "Risq ETH #61 0xa023f0… (112,206 ETH)", min_eth: 20000, busy: true}  # nonce 5609
-  - {address: "0xc882b111a75c0c657fc507c04fbfcd2cc984f071", label: "Risq ETH #52 0xc882b1… (92,845 ETH)", min_eth: 20000, busy: true}  # nonce 7091
+  # Busy: send routinely, so only an outflow of min_eth or more between polls alerts.
+  - {address: "0x0e58e8993100f1cbe45376c410f97f4893d9bfcd", label: "Risq ETH #7 0x0e58e8… (1,031,873 ETH)", min_eth: 20000, busy: true}  # 23 sends in 30 days, up to 3,840 ETH
+  - {address: "0x742d35cc6634c0532925a3b844bc454e4438f44e", label: "Risq ETH #11 0x742d35… (739,714 ETH)", min_eth: 20000, busy: true}  # 22 sends in 30 days, token transfers
+  - {address: "0x47ac0fb4f2d84898e4d9e7b4dab3c24507a6d503", label: "Risq ETH #13 0x47ac0f… (454,999 ETH)", min_eth: 20000, busy: true}  # 5 sends in 30 days, token transfers
+  - {address: "0x5a52e96bacdabb82fd05763e25335261b270efcb", label: "Risq ETH #15 0x5a52e9… (375,088 ETH)", min_eth: 50000, busy: true}  # 50+ sends in 30 days, up to 33,000 ETH in 4 hours
+  - {address: "0xc882b111a75c0c657fc507c04fbfcd2cc984f071", label: "Risq ETH #52 0xc882b1… (92,845 ETH)", min_eth: 40000, busy: true}  # 50+ sends in 30 days, up to 23,653 ETH
+  - {address: "0xa023f08c70a23abc7edfc5b6b5e171d78dfc947e", label: "Risq ETH #61 0xa023f0… (112,206 ETH)", min_eth: 20000, busy: true}  # 50+ sends in 30 days, up to 1,532 ETH
 
   # Not listed: Risq List EOAs that have moved nearly everything out since its snapshot
   # (e.g. #2 0x8e609ac80f4324e499a6efd24f221a2caa868224 went from 3.43M to 450 ETH), and
