@@ -19,13 +19,13 @@ from .x_sorsa import Sorsa, XWatcher, account_queries, monthly_requests, tracked
 
 log = logging.getLogger(__name__)
 
-# Scheduled runs (cron, GitHub Actions) start a few seconds to minutes late. A watcher counts as due this
-# much early, so a 10-minute schedule still polls a 10-minute watcher on every run instead of every other.
-TICK_GRACE_S = 120
-
-
 def is_due(store, watcher, now: float) -> bool:
-    return now - store.get(f"tick.last:{watcher.name}", 0) >= watcher.interval - TICK_GRACE_S
+    """Due on the first run in each slot: the day is cut into interval-long slots from midnight UTC
+    (00:00-04:00, 04:00-08:00 ... for 4 hours). Scheduled runs start late by varying amounts (GitHub
+    Actions: 5 to 25+ minutes), so two runs can be under one interval apart; comparing against the last
+    run's clock time skipped those runs. Slots don't depend on when a run starts."""
+    last = store.get(f"tick.last:{watcher.name}", 0)
+    return now // watcher.interval != last // watcher.interval
 
 
 class App:
@@ -84,16 +84,18 @@ class App:
         disabled = set(c.get("disabled_watchers") or [])
         return [w for w in ws if w.name not in disabled]
 
-    def run_watcher(self, w) -> None:
+    def run_watcher(self, w) -> bool:
         t0 = time.time()
         try:
             w.poll()
             self.dispatch.health(w.name)
             log.debug("%s ok in %.1fs", w.name, time.time() - t0)
+            return True
         except Exception as e:
             if log.isEnabledFor(logging.DEBUG):
                 log.exception("%s failed", w.name)
             self.dispatch.health(w.name, e)
+            return False
 
     def once(self, only: str | None = None) -> None:
         for w in self.watchers:
@@ -104,13 +106,14 @@ class App:
 
     def tick(self) -> None:
         """Poll the watchers whose interval has passed, then send the digest if it is due. For schedulers
-        that start a fresh process each time (cron, GitHub Actions): run times are kept in the store."""
+        that start a fresh process each time (cron, GitHub Actions): run times are kept in the store. A watcher
+        that fails stays due, so the next run retries it instead of waiting a whole interval."""
         now = time.time()
         for w in self.watchers:
             if is_due(self.store, w, now):
                 log.info("polling %s", w.name)
-                self.run_watcher(w)
-                self.store.set(f"tick.last:{w.name}", now)
+                if self.run_watcher(w):
+                    self.store.set(f"tick.last:{w.name}", now)
         self.maybe_digest()
 
     def digest_extra(self) -> list[str]:
