@@ -178,22 +178,46 @@ def test_dust_receipts_do_not_count_as_reuse():
     assert d.exposure == "hidden-fresh"
 
 
-def test_tick_runs_watchers_when_due():
+def test_tick_polls_each_watcher_once_per_slot():
     from types import SimpleNamespace
 
     from qwatch.runner import is_due
 
     s = Store(":memory:")
-    now = 1_000_000.0
-    blocks = SimpleNamespace(name="btc_blocks", interval=60)
-    accounts = SimpleNamespace(name="x_accounts", interval=600)
-    search = SimpleNamespace(name="x_search", interval=7200)
-    assert is_due(s, search, now)  # never run
-    for w in (blocks, accounts, search):
-        s.set(f"tick.last:{w.name}", now - 570)  # last run 9.5 minutes ago (cron started late)
-    assert is_due(s, blocks, now)
-    assert is_due(s, accounts, now)  # within the grace period: still polled every 10-minute run
-    assert not is_due(s, search, now)
+    h, m = 3600, 60
+    day = 20_000 * 24 * h  # a midnight UTC
+    accounts = SimpleNamespace(name="x_accounts", interval=4 * h)
+    search = SimpleNamespace(name="x_search", interval=24 * h)
+    assert is_due(s, accounts, day + 40 * m)  # never run
+    s.set("tick.last:x_accounts", day + 12 * h + 27 * m)
+    assert is_due(s, accounts, day + 16 * h + 23 * m)  # Actions runs 3h56m apart: still a new slot
+    assert not is_due(s, accounts, day + 15 * h + 50 * m)  # a manual run in the same slot
+    s.set("tick.last:x_search", day + 40 * m)
+    assert not is_due(s, search, day + 20 * h + 21 * m)
+    assert is_due(s, search, day + 24 * h + 25 * m)  # first run of the next UTC day
+
+
+def test_tick_retries_a_failed_watcher_on_the_next_run():
+    from types import SimpleNamespace
+
+    from qwatch.runner import App
+
+    class Flaky:
+        name, interval, fail = "x_search", 24 * 3600, True
+
+        def poll(self):
+            if self.fail:
+                raise RuntimeError("503 Service Unavailable")
+
+    app = object.__new__(App)
+    app.store, app.watchers = Store(":memory:"), [Flaky()]
+    app.dispatch = SimpleNamespace(health=lambda *a: None)
+    app.maybe_digest = lambda: None
+    app.tick()
+    assert app.store.get("tick.last:x_search") is None  # still due
+    app.watchers[0].fail = False
+    app.tick()
+    assert app.store.get("tick.last:x_search") is not None
 
 
 def test_store_close_folds_wal_into_db(tmp_path):

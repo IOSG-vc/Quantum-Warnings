@@ -112,7 +112,7 @@ github:
 # and then. `python -m qwatch check` prints the estimate and flags handles that don't resolve.
 x:
   accounts_poll_minutes: 240
-  search_poll_minutes: 1440   # X-wide searches once a day
+  search_poll_minutes: 1440   # X-wide searches on the first run of each UTC day (a failure retries next run)
   max_pages: 5          # pages fetched per search when every post on a page is new
   # Posts from these can reach critical (primary sources). Everyone else caps at warn.
   official_accounts: [NSACyber, CISAgov, NIST, AnthropicAI, OpenAI, GoogleDeepMind, binance, coinbase, tether, circle, ethereum, solana]
