@@ -95,16 +95,20 @@ def test_tweet_item_uses_original_for_reposts():
     assert item.item_id == "1" and item.author == "@alice" and "reposted by @bob" in item.title
 
 
-def test_dispatcher_dedupes_and_routes_info_to_digest(capsys):
+def test_dispatcher_dedupes_and_holds_alerts_for_the_summary(capsys):
     d = Dispatcher(Store(":memory:"), None, dry_run=True)
-    a = Alert("warn", "T2", "title", "body", "test", "k1")
+    a = Alert("critical", "T2", "title", "body", "test", "k1")
     assert d.emit(a) is True
     assert d.emit(a) is False  # same key never alerts twice
     d.emit(Alert("info", "T5", "digest item", "", "test", "k2"))
+    assert capsys.readouterr().out == ""  # nothing posts as it happens
+    assert [r["severity"] for r in d.store.alerts_since(0)] == ["critical", "info"]
+
+    d = Dispatcher(Store(":memory:"), None, dry_run=True, immediate=["critical"])
+    d.emit(Alert("critical", "T2", "now", "", "test", "k3"))
+    d.emit(Alert("warn", "T2", "later", "", "test", "k4"))
     out = capsys.readouterr().out
-    assert "WARN" in out and "digest item" not in out
-    rows = d.store.alerts_since(0)
-    assert [r["severity"] for r in rows] == ["warn", "info"]
+    assert "CRITICAL" in out and "later" not in out
 
 
 def test_slack_escaping_blocks_mentions():
@@ -115,8 +119,8 @@ def test_health_alert_after_repeated_failures(capsys):
     d = Dispatcher(Store(":memory:"), None, dry_run=True)
     for _ in range(5):
         d.health("feeds", RuntimeError("boom"))
-    assert "feeds is failing" in capsys.readouterr().out
-    d.health("feeds")  # recovery goes to the digest
+    assert any("feeds is failing" in r["title"] for r in d.store.alerts_since(0))
+    d.health("feeds")
     assert any("recovered" in r["title"] for r in d.store.alerts_since(0))
 
 
@@ -285,7 +289,7 @@ def test_p2pk_warnings_from_one_run_become_one_summary(capsys):
     assert "11 to fresh addresses" in summary.body and "1 to hidden-key addresses that had received before" in summary.body
     assert "…and 2 more" in summary.body and "replay-btc 100 111" in summary.body
     assert not d.emit(txs[3]) and not d.emit(cluster)  # folded alerts never post later
-    assert d.emit(summary) and "CRITICAL" in capsys.readouterr().out
+    assert d.emit(summary) and [r["severity"] for r in d.store.alerts_since(0)] == ["critical"]
 
 
 def test_large_custodian_outflow_is_critical_only_into_hidden_keys(tmp_path):
@@ -350,3 +354,72 @@ def test_busy_eth_account_alerts_only_on_a_large_drop(tmp_path):
     state["0xaa"], state["0xbb"] = [3, 50_000], [5200, 400_000]  # large drops
     w.poll()
     assert [(a.title.split(":")[0], a.severity) for a in Sink.alerts[1:]] == [("quiet", "warn"), ("busy", "warn")]
+
+
+class FakeSlack:
+    def __init__(self):
+        self.posts = []
+
+    def post(self, text, blocks):
+        self.posts.append("\n".join(b["text"]["text"] if "text" in b else b["elements"][0]["text"] for b in blocks))
+
+
+def test_daily_summary_posts_key_points_once(monkeypatch):
+    slack = FakeSlack()
+    d = Dispatcher(Store(":memory:"), slack)
+    for i, (sev, trig, title) in enumerate([
+        ("critical", "T2", "Risq #7: 8,000.00 BTC sent out"),
+        ("warn", "T2", "Risq #7: 2,000.00 BTC sent out"),
+        ("warn", "T5", "<!channel> Design for a Bitcoin cryptography upgrade"),
+        ("info", "T5", "commentary"),
+        ("warn", "health", "x_accounts is failing (5 polls in a row)"),
+    ]):
+        d.emit(Alert(sev, trig, title, f"body {i}", "test", f"k{i}", url=f"https://e.com/{i}" if i != 1 else None))
+    seen = []
+
+    def summarize(rows):
+        seen.extend(r["title"] for r in rows)
+        return [{"text": "Risq #7 sent out 10,000 BTC in 2 transfers.", "alert_ids": [2, 1]},
+                {"text": "Core devs <!channel> published a PQ upgrade design.", "alert_ids": [3, 99]}]
+
+    d.send_digest(summarize, footer=["Sorsa: 9,000 of 10,000 requests left"])
+    [post] = slack.posts
+    assert len(seen) == 4 and not any("failing" in t for t in seen)  # health has its own footer line
+    assert post.startswith("<!channel> :newspaper:")  # a point covers a critical alert
+    assert "• :rotating_light: Risq #7 sent out 10,000 BTC in 2 transfers. <https://e.com/0|source>" in post
+    assert "• :warning: Core devs &lt;!channel&gt; published" in post  # Claude's text is escaped too
+    assert "4 alert(s) in the last 24h" in post and "Sorsa: 9,000" in post and "commentary" not in post
+
+    d.emit(Alert("info", "T1", "new paper", "", "test", "k9"))
+    d.send_digest(lambda rows: None)  # Claude unavailable: keyword rules, only the new alert
+    post = slack.posts[1]
+    assert not post.startswith("<!channel>")
+    assert "• Algorithm named / runtime / PoC: 1 alert(s), most severe: new paper" in post
+    assert "1 alert(s) since" in post and "keyword rules (Claude unavailable)" in post
+
+    d.send_digest(summarize)
+    assert "Nothing new since the last summary." in slack.posts[2] and len(seen) == 4
+
+    d.emit(Alert("critical", "canary", "Puzzle #150 key spent", "", "test", "k10"))
+    d.emit(Alert("warn", "T5", "BIP-360 reply", "", "test", "k11"))
+    d.send_digest(lambda rows: [])  # Claude found nothing notable, yet a critical alert stays in
+    post = slack.posts[3]
+    assert post.startswith("<!channel>") and "Puzzle #150 key spent" in post and "BIP-360" not in post
+
+
+def test_summarize_sends_plain_excerpts_and_keeps_five_points():
+    from qwatch import triage
+
+    t = object.__new__(triage.Triager)
+    sent = {}
+
+    def fake_request(system, schema, content, effort, max_tokens):
+        sent.update(system=system, content=content, effort=effort)
+        return {"points": [{"text": f"p{i}", "alert_ids": [1]} for i in range(8)]}
+
+    t._request = fake_request
+    rows = [{"id": 1, "severity": "warn", "trigger": "T2", "source": "btc_addresses", "title": "Risq #7",
+             "body": "Sent to <https://mempool.space/tx/ab|ab…> &amp; more"}]
+    points = t.summarize(rows)
+    assert len(points) == 5 and sent["system"] is triage.DIGEST_SYSTEM and sent["effort"] == "medium"
+    assert '"excerpt": "Sent to ab… & more"' in sent["content"]

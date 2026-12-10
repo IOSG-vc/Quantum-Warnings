@@ -1,5 +1,5 @@
-# Runs qwatch every 4 hours. Each run polls the watchers that are due, posts alerts to Slack and
-# sends the daily digest on the 08:17 UTC run. State (cursors, seen items, alert log) lives in data/ and is
+# Runs qwatch every 4 hours. Each run polls the watchers that are due and stores what it finds; the
+# 08:17 UTC run posts the one daily summary to Slack. State (cursors, seen items, alert log) lives in data/ and is
 # carried from run to run in the Actions cache.
 #
 # Secrets (Settings > Secrets and variables > Actions): SLACK_WEBHOOK_URL (required), SORSA_API_KEY,
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "tick polls as usual; check tests every source and posts a Slack test message; digest sends the digest now"
+        description: "tick polls as usual; check tests every source and posts a Slack test message; digest sends the daily summary now"
         type: choice
         options: [tick, check, digest]
         default: tick

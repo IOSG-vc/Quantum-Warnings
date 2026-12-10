@@ -1,10 +1,9 @@
 # qwatch: alerting for the monitoring triggers in the Dec 3, 2026 quantum-risk memo.
 # Secrets come from environment variables or .env (see .env.example), never from this file.
 #
-# Severity routing:
-#   critical -> Slack immediately, with @channel (escalate to the IC the same day)
-#   warn     -> Slack immediately
-#   info     -> daily digest (which also serves as a heartbeat)
+# Delivery: every alert is stored, and ONE Slack summary goes out a day (first run after
+# digest_hour_utc): up to 5 key points written by Claude from everything since the last summary,
+# each marked critical/warn by the alerts it covers. It also serves as a heartbeat.
 
 state_path: data/qwatch.db
 
@@ -12,8 +11,10 @@ state_path: data/qwatch.db
 disabled_watchers: []
 
 slack:
-  mention_channel_on_critical: true
   digest_hour_utc: 8
+  mention_channel_on_critical: false  # true: @channel on a summary that includes a critical alert
+  post_immediately: []                # empty: every alert, critical too, appears only in the summary.
+                                      # e.g. [critical] also posts those one by one as they happen
 
 # Claude classifies keyword-matched text (feeds, GitHub, X). Without credentials
 # or on failure, keyword rules decide instead, so alerts keep flowing.
