@@ -37,8 +37,10 @@ class App:
         if not webhook and not dry_run:
             log.warning("SLACK_WEBHOOK_URL is not set: alerts will be printed to stdout")
         slack = Slack(self.http, webhook) if webhook and not dry_run else None
-        self.dispatch = Dispatcher(self.store, slack, cfg.get("slack", {}).get("mention_channel_on_critical", True),
-                                   dry_run=dry_run)
+        scfg = cfg.get("slack", {})
+        immediate = scfg.get("post_immediately") or []
+        self.dispatch = Dispatcher(self.store, slack, scfg.get("mention_channel_on_critical", True), dry_run=dry_run,
+                                   immediate=[immediate] if isinstance(immediate, str) else immediate)
         triager = None
         tcfg = cfg.get("triage", {})
         federation = all(os.environ.get(k) for k in ("ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID")) \
@@ -105,7 +107,7 @@ class App:
             self.run_watcher(w)
 
     def tick(self) -> None:
-        """Poll the watchers whose interval has passed, then send the digest if it is due. For schedulers
+        """Poll the watchers whose interval has passed, then send the daily summary if it is due. For schedulers
         that start a fresh process each time (cron, GitHub Actions): run times are kept in the store. A watcher
         that fails stays due, so the next run retries it instead of waiting a whole interval."""
         now = time.time()
@@ -121,11 +123,14 @@ class App:
         if self.sorsa:
             try:
                 u = self.sorsa.usage()
-                lines.append(f"Sorsa requests left this period: {u.get('remaining_requests', '?'):,} "
-                             f"of {u.get('key_requests', '?'):,}")
+                lines.append(f"Sorsa: {u['remaining_requests']:,} of {u['key_requests']:,} requests left")
             except Exception as e:
                 lines.append(f"Sorsa usage check failed: {type(e).__name__}")
         return lines
+
+    def send_digest(self) -> None:
+        triager = self.pipeline.triager
+        self.dispatch.send_digest(triager.summarize if triager else None, footer=self.digest_extra())
 
     def maybe_digest(self) -> None:
         hour = self.cfg.get("slack", {}).get("digest_hour_utc", 8)
@@ -133,7 +138,7 @@ class App:
         today = now.strftime("%Y-%m-%d")
         if now.hour >= hour and self.store.get("digest.last_date") != today:
             try:
-                self.dispatch.send_digest(extra_lines=self.digest_extra())
+                self.send_digest()
                 self.store.set("digest.last_date", today)
                 self.store.prune_seen()
             except Exception as e:

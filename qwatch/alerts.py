@@ -1,13 +1,15 @@
-"""Alerts, severity routing and Slack delivery.
+"""Alerts, storage and Slack delivery.
 
-critical -> posted immediately, with @channel if configured
-warn     -> posted immediately
-info     -> held for the daily digest
+Every alert is stored, and one short summary a day goes to Slack: a few key points written by Claude
+(or one line per trigger from keyword rules if Claude is unavailable). Severities listed in
+slack.post_immediately also post one by one as they happen.
 """
 
 from __future__ import annotations
 
+import html
 import logging
+import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -32,6 +34,7 @@ TRIGGERS = {
 }
 
 HEALTH_ALERT_AFTER = 5  # consecutive failures before a source is reported as down
+MAX_POINTS = 5  # key points in the daily summary
 
 
 def esc(text: str) -> str:
@@ -45,6 +48,15 @@ def link(url: str, text: str) -> str:
 
 def btc(sats: int) -> str:
     return f"{sats / 1e8:,.2f} BTC"
+
+
+_LINK = re.compile(r"<([^|<>]+)\|([^<>]+)>")
+
+
+def plain(body: str, n: int) -> str:
+    """Stored Slack mrkdwn as one line of plain text, cut to n characters."""
+    text = " ".join(html.unescape(_LINK.sub(r"\2", body or "")).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def cap(severity: str, max_severity: str) -> str:
@@ -70,7 +82,8 @@ class Slack:
         self.webhook = webhook
 
     def post(self, text: str, blocks: list[dict]) -> None:
-        r = self.http.request("POST", self.webhook, json={"text": text, "blocks": blocks})
+        r = self.http.request("POST", self.webhook, json={"text": text, "blocks": blocks,
+                                                          "unfurl_links": False, "unfurl_media": False})
         if r.text.strip() not in ("ok", ""):
             raise RuntimeError(f"Slack webhook replied: {r.text[:200]}")
 
@@ -80,19 +93,21 @@ def _truncate(s: str, n: int = 2900) -> str:
 
 
 class Dispatcher:
-    def __init__(self, store, slack: Slack | None, mention_critical: bool = True, dry_run: bool = False):
+    def __init__(self, store, slack: Slack | None, mention_critical: bool = True, dry_run: bool = False,
+                 immediate=()):
         self.store = store
         self.slack = slack
         self.mention_critical = mention_critical
         self.dry_run = dry_run or slack is None
+        self.immediate = set(immediate)  # severities posted as they happen, besides the daily summary
 
     # --- alerts -------------------------------------------------------------
     def emit(self, a: Alert) -> bool:
         if not self.store.mark_seen("alert", a.key):
             return False
         log.info("ALERT [%s/%s] %s", a.severity, a.trigger, a.title)
-        if a.severity == "info":
-            self.store.add_alert(a, delivered=False)
+        if a.severity not in self.immediate:
+            self.store.add_alert(a, delivered=False)  # goes into the daily summary
             return True
         delivered = self._send(a)
         self.store.add_alert(a, delivered=delivered)
@@ -145,51 +160,70 @@ class Dispatcher:
                             name, f"health:{name}:down:{int(time.time())}"))
             self.store.health_mark_alerted(name)
 
-    # --- digest -------------------------------------------------------------
-    def send_digest(self, hours: int = 24, extra_lines: list[str] | None = None) -> None:
-        since = time.time() - hours * 3600
-        rows = self.store.alerts_since(since)
-        counts = defaultdict(int)
-        by_trigger = defaultdict(list)
-        for r in rows:
-            counts[r["severity"]] += 1
-            if r["severity"] == "info":
-                by_trigger[r["trigger"]].append(r)
-        lines = [
-            f":newspaper: *Quantum-risk monitor · daily digest* (last {hours}h)",
-            f"Sent immediately: {counts['critical']} critical, {counts['warn']} warn. In this digest: {counts['info']} info.",
-        ]
-        shown = 0
-        for trig in sorted(by_trigger):
-            lines.append(f"\n*{TRIGGERS.get(trig, trig)}*")
-            for r in by_trigger[trig]:
-                if shown >= 40:
-                    break
-                title = link(r["url"], r["title"]) if r["url"] else esc(r["title"])
-                lines.append(f"• {title}")
-                shown += 1
-        if counts["info"] > shown:
-            lines.append(f"…and {counts['info'] - shown} more (see the alerts table in the state DB).")
-        lines.append("\n*Sources*")
+    # --- daily summary ------------------------------------------------------
+    def send_digest(self, summarize=None, footer: list[str] | None = None) -> None:
+        """Post the key points of every alert since the last summary. summarize(rows) returns
+        [{text, alert_ids}] or None; on None (or without it) keyword rules write one line per trigger."""
         now = time.time()
-        for name, last_ok, last_error, last_error_ts, failures in self.store.health_all():
-            if failures:
-                lines.append(f"• :x: {esc(name)}: {failures} failed polls, last error `{esc((last_error or '')[:120])}`")
-            elif last_ok:
-                lines.append(f"• :white_check_mark: {esc(name)}: ok, last poll {int((now - last_ok) / 60)} min ago")
-        for extra in extra_lines or []:
-            lines.append(extra)
-        text = "\n".join(lines)
-        # Slack sections cap at 3000 chars: split on line boundaries.
-        chunks, cur = [], ""
-        for line in text.split("\n"):
-            if len(cur) + len(line) + 1 > 2900:
-                chunks.append(cur)
-                cur = ""
-            cur += line + "\n"
-        chunks.append(cur)
-        blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": c}} for c in chunks if c.strip()][:45]
+        last_id, last_ts = self.store.get("digest.last_id"), self.store.get("digest.last_ts")
+        rows = self.store.alerts_after(last_id) if last_id is not None else self.store.alerts_since(now - 86400)
+        news = [r for r in rows if r["trigger"] != "health"]  # source health has its own line
+        points = summarize(news) if news and summarize else None
+        fallback = points is None
+        if fallback:
+            points = keyword_points(news)
+
+        points = points[:MAX_POINTS]
+        covered = {i for p in points for i in p.get("alert_ids") or []}
+        missed = [r for r in news if r["severity"] == "critical" and r["id"] not in covered]
+        points += keyword_points(missed)  # a critical alert is never left out, whatever Claude wrote
+
+        by_id = {r["id"]: r for r in news}
+        lines, critical = [], False
+        for p in points:
+            refs = [by_id[i] for i in p.get("alert_ids") or [] if i in by_id]
+            severity = max((r["severity"] for r in refs), key=RANK.__getitem__, default="info")
+            critical |= severity == "critical"
+            mark = f"{EMOJI[severity]} " if severity in ("critical", "warn") else ""
+            url = next((r["url"] for r in refs if r["url"]), None)
+            text = esc(_truncate(" ".join(str(p.get("text", "")).split()), 300))
+            lines.append(f"• {mark}{text}" + (f" {link(url, 'source')}" if url else ""))
+        if not news:
+            lines.append("Nothing new since the last summary.")
+        elif not lines:
+            lines.append(f"Nothing notable: {len(news)} routine alert(s).")
+
+        head = f":newspaper: *Quantum-risk monitor · daily summary* · {datetime.fromtimestamp(now, timezone.utc):%d %b %Y}"
+        if critical and self.mention_critical:
+            head = "<!channel> " + head
+        since = (f"since {datetime.fromtimestamp(last_ts, timezone.utc):%d %b %H:%M} UTC" if last_ts and last_id is not None
+                 else "in the last 24h")
+        failing = [name for name, _ok, _err, _ts, failures in self.store.health_all() if failures >= 2]
+        ctx = [f"{len(news)} alert(s) {since}",
+               f":x: not responding: {esc(', '.join(failing))}" if failing else "all sources ok"]
+        if fallback and news:
+            ctx.append("summary by keyword rules (Claude unavailable)")
+        ctx += footer or []
+        text = head + "\n" + "\n".join(lines)
+        blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": _truncate(text)}},
+                  {"type": "context", "elements": [{"type": "mrkdwn", "text": _truncate(" · ".join(ctx), 1900)}]}]
         if self.dry_run:
-            print("\n" + "=" * 70 + "\n" + text)
+            print("\n" + "=" * 70 + "\n" + text + "\n" + " · ".join(ctx))
             return
-        self.slack.post("Quantum-risk monitor daily digest", blocks)
+        self.slack.post("Quantum-risk monitor daily summary", blocks)
+        self.store.set("digest.last_id", self.store.max_alert_id())
+        self.store.set("digest.last_ts", now)
+
+
+def keyword_points(rows) -> list[dict]:
+    """One line per trigger, most severe first, for when Claude can't write the summary."""
+    groups = defaultdict(list)
+    for r in rows:
+        groups[r["trigger"]].append(r)
+    points = []
+    for trig, rs in sorted(groups.items(), key=lambda kv: (-max(RANK[r["severity"]] for r in kv[1]), -len(kv[1]))):
+        rs = sorted(rs, key=lambda r: (-RANK[r["severity"]], -r["id"]))  # most severe, then latest, first
+        label = TRIGGERS.get(trig, trig).split(" · ", 1)[-1]
+        points.append({"text": f"{label}: {len(rs)} alert(s), most severe: {_truncate(rs[0]['title'], 120)}",
+                       "alert_ids": [r["id"] for r in rs]})
+    return points[:MAX_POINTS]

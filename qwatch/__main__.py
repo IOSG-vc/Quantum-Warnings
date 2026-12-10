@@ -2,10 +2,10 @@
 
   python -m qwatch run            run all watchers forever (default)
   python -m qwatch once [name]    poll each watcher (or one) once, ignoring intervals
-  python -m qwatch tick           poll the watchers that are due and send the digest if due
+  python -m qwatch tick           poll the watchers that are due and send the daily summary if due
                                   (for cron or GitHub Actions; run it every 10 minutes)
   python -m qwatch check          test config, data sources and Slack
-  python -m qwatch digest         send the daily digest now
+  python -m qwatch digest         send the daily summary now (covers everything since the last one)
   python -m qwatch replay-btc FROM [TO]   scan past blocks for P2PK spends, print only
 """
 
@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.command == "tick":
             app.tick()
         elif a.command == "digest":
-            app.dispatch.send_digest(extra_lines=app.digest_extra())
+            app.send_digest()
         elif a.command == "check":
             return check(app)
     finally:

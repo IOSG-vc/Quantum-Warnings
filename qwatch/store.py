@@ -74,6 +74,16 @@ class Store:
         finally:
             self.db.row_factory = None
 
+    def alerts_after(self, alert_id: int) -> list[sqlite3.Row]:
+        self.db.row_factory = sqlite3.Row
+        try:
+            return self.db.execute("SELECT * FROM alerts WHERE id > ? ORDER BY id", (alert_id,)).fetchall()
+        finally:
+            self.db.row_factory = None
+
+    def max_alert_id(self) -> int:
+        return self.db.execute("SELECT COALESCE(MAX(id), 0) FROM alerts").fetchone()[0]
+
     # health
     def health_ok(self, name: str) -> tuple[int, bool]:
         """Record success. Returns (previous failure count, whether a failure alert had been sent)."""
