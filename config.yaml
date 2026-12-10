@@ -12,8 +12,9 @@ disabled_watchers: []
 
 slack:
   digest_hour_utc: 8
-  mention_channel_on_critical: true   # @channel on a summary that includes a critical alert
-  post_immediately: []                # severities that also post one by one as they happen, e.g. [critical]
+  mention_channel_on_critical: false  # true: @channel on a summary that includes a critical alert
+  post_immediately: []                # empty: every alert, critical too, appears only in the summary.
+                                      # e.g. [critical] also posts those one by one as they happen
 
 # Claude classifies keyword-matched text (feeds, GitHub, X). Without credentials
 # or on failure, keyword rules decide instead, so alerts keep flowing.

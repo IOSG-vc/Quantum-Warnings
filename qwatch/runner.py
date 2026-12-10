@@ -39,7 +39,7 @@ class App:
         slack = Slack(self.http, webhook) if webhook and not dry_run else None
         scfg = cfg.get("slack", {})
         immediate = scfg.get("post_immediately") or []
-        self.dispatch = Dispatcher(self.store, slack, scfg.get("mention_channel_on_critical", True), dry_run=dry_run,
+        self.dispatch = Dispatcher(self.store, slack, scfg.get("mention_channel_on_critical", False), dry_run=dry_run,
                                    immediate=[immediate] if isinstance(immediate, str) else immediate)
         triager = None
         tcfg = cfg.get("triage", {})
