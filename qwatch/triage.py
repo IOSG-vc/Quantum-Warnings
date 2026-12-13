@@ -99,6 +99,7 @@ DIGEST_SCHEMA = {
     "additionalProperties": False,
 }
 
+MAX_EXCERPT = 6000  # characters of an item's text sent for classification
 MAX_DIGEST_ALERTS = 400  # past this, the lowest-severity alerts are left out of the summary input
 DIGEST_EXCERPT = 400
 

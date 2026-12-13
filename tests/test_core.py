@@ -423,3 +423,25 @@ def test_summarize_sends_plain_excerpts_and_keeps_five_points():
     points = t.summarize(rows)
     assert len(points) == 5 and sent["system"] is triage.DIGEST_SYSTEM and sent["effort"] == "medium"
     assert '"excerpt": "Sent to ab… & more"' in sent["content"]
+
+
+def test_classify_sends_the_item_and_cuts_long_text():
+    from qwatch import triage
+    from qwatch.text import Item
+
+    t = object.__new__(triage.Triager)
+    t.effort = "low"
+    sent = {}
+
+    def fake_request(system, schema, content, effort, max_tokens):
+        sent.update(system=system, content=content)
+        return {"severity": "info"}
+
+    t._request = fake_request
+    assert t.classify(Item("ethresearch", "research", "1", "Short post", "y" * 6000)) == {"severity": "info"}
+    assert sent["system"] is triage.SYSTEM and "Title: Short post" in sent["content"]
+    assert "y" * 6000 in sent["content"] and "excerpt" not in sent["content"]
+
+    t.classify(Item("ethresearch", "research", "2", "Long post", "y" * 6001))
+    assert "y" * 6000 in sent["content"] and "y" * 6001 not in sent["content"]
+    assert "(excerpt: the first 6,000 characters)" in sent["content"]
